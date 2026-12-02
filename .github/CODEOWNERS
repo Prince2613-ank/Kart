@@ -1,0 +1,10 @@
+# Global Default Owner
+* @Prince2613-ank
+
+# Domain Ownership (Feature Groups)
+/apps/web/                  @Prince2613-ank
+/apps/api/                  @Prince2613-ank
+/apps/worker/               @Prince2613-ank
+/packages/shared/           @Prince2613-ank
+/docs/adr/                  @Prince2613-ank
+/.github/                   @Prince2613-ank

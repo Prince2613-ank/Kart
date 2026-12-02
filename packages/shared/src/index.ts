@@ -1,0 +1,55 @@
+import { z } from "zod";
+
+export const UserRoleSchema = z.enum(["CUSTOMER", "SELLER", "ADMIN"]);
+export type UserRole = z.infer<typeof UserRoleSchema>;
+
+export const OrderStatusSchema = z.enum([
+  "CREATED",
+  "PAYMENT_PENDING",
+  "CONFIRMED",
+  "PACKED",
+  "SHIPPED",
+  "OUT_FOR_DELIVERY",
+  "DELIVERED",
+  "CANCELLED",
+  "RETURN_REQUESTED",
+  "REFUNDED",
+]);
+export type OrderStatus = z.infer<typeof OrderStatusSchema>;
+
+export const WidgetTypeSchema = z.enum([
+  "HERO_CAROUSEL",
+  "CATEGORY_STRIP",
+  "DEALS_ROW",
+  "GRID_4X4",
+  "BANK_OFFER_STRIP",
+]);
+export type WidgetType = z.infer<typeof WidgetTypeSchema>;
+
+export const DependencyStatusSchema = z.object({
+  status: z.enum(["up", "down"]),
+  latencyMs: z.number().optional(),
+  error: z.string().optional(),
+});
+export type DependencyStatus = z.infer<typeof DependencyStatusSchema>;
+
+export const HealthResponseSchema = z.object({
+  status: z.enum(["ok", "degraded"]),
+  service: z.string(),
+  timestamp: z.string(),
+  requestId: z.string(),
+  dependencies: z.object({
+    postgres: DependencyStatusSchema,
+    valkey: DependencyStatusSchema,
+    meilisearch: DependencyStatusSchema,
+    s3: DependencyStatusSchema,
+  }),
+});
+export type HealthResponse = z.infer<typeof HealthResponseSchema>;
+
+export const KART_QUEUE_NAME = "kart-events";
+
+export type KartJobPayload =
+  | { type: "SEND_OTP_EMAIL"; email: string; otp: string }
+  | { type: "ORDER_CONFIRMED"; orderId: string; userId: string }
+  | { type: "SYNC_SEARCH_VARIANT"; variantId: string };
