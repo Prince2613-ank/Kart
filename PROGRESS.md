@@ -6,15 +6,14 @@
 
 ## Current Active Task
 
-- **Active Phase:** Phase 1 Complete -> Ready to start **Phase 2 (Server-Driven UI Homepage & Design System)**
-- **Next Branch:** `git checkout -b feat/phase-2-sdui-homepage`
-- **Verify Phase 1 Locally:**
+- **Active Phase:** Phase 2 Complete -> Ready to start **Phase 3 (Full-Text Search, Faceted Filtering & Caching)**
+- **Next Branch:** `git checkout -b feat/phase-3-search-cache`
+- **Verify Phase 2 Locally:**
   ```bash
   npm run infra:up
   npm run dev:api
-  npm run dev:worker
   npm run dev:web
-  # Open http://localhost:3000 -> Click Login -> Check OTP at http://localhost:8025
+  # Open http://localhost:3000 -> Server-Driven UI Homepage & http://localhost:4001/api/v1/pages/home
   ```
 
 ---
@@ -42,9 +41,9 @@
 
 ### Phase 2: Server-Driven UI Homepage & Design System
 
-- [ ] Build `GET /api/v1/pages/home` returning MultiWidget JSON cached in Valkey
-- [ ] Build `<WidgetRenderer />` (`HERO_CAROUSEL`, `CATEGORY_STRIP`, `DEALS_ROW`, `GRID_4X4`, `BANK_OFFER_STRIP`)
-- [ ] Set up Redux Toolkit store with Next.js SSR state hydration
+- [x] Build `GET /api/v1/pages/:slug` returning MultiWidget JSON cached in Valkey (`X-Cache: HIT|MISS`)
+- [x] Build `<WidgetRenderer />` (`CATEGORY_STRIP`, `HERO_CAROUSEL`, `DEALS_ROW`, `GRID_4X4`, `BANK_OFFER_STRIP`)
+- [x] Set up Redux Toolkit store + Flipkart Header/Footer + Next.js SSR homepage
 
 ### Phase 3: Search Engine, Faceted Filters & Caching
 
@@ -86,3 +85,4 @@
 
 - **2026-12-01:** Scaffolded Phase 0 monorepo at `C:\Users\princ\Desktop\Kart`.
 - **2026-12-03:** Completed Phase 1 on `feat/phase-1-auth-db` (15-table Drizzle PostgreSQL schema, initial migration + seed, Valkey OTP + BullMQ Mailpit worker, JWT + HttpOnly refresh rotation, RBAC guard, and Web Login Modal). Next: commit & merge `feat/phase-1-auth-db`, then start Phase 2 (`feat/phase-2-sdui-homepage`).
+- **2026-12-03:** Completed Phase 2 on `feat/phase-2-sdui-homepage` (MultiWidget shared schemas, `/api/v1/pages/:slug` with Valkey cache-aside, Redux Toolkit store, Embla carousel, Flipkart design system & SSR homepage). Next: commit & merge PR into `develop`, then start Phase 3 (`feat/phase-3-search-cache`).
