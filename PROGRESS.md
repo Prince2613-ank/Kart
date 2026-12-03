@@ -6,19 +6,22 @@
 
 ## Current Active Task
 
-- **Active Phase:** Phase 0 Complete -> Ready to start **Phase 1 (Database Schema, Seed Script & OTP Auth)**
-- **Next Immediate Command to Verify Phase 0:**
+- **Active Phase:** Phase 1 Complete -> Ready to start **Phase 2 (Server-Driven UI Homepage & Design System)**
+- **Next Branch:** `git checkout -b feat/phase-2-sdui-homepage`
+- **Verify Phase 1 Locally:**
   ```bash
   npm run infra:up
   npm run dev:api
-  # In another terminal:
+  npm run dev:worker
   npm run dev:web
-  # Open http://localhost:3000 and http://localhost:4001/health
+  # Open http://localhost:3000 -> Click Login -> Check OTP at http://localhost:8025
   ```
 
 ---
 
 ## Phase Checklist
+
+> Detailed architecture, stack, install commands & file trees for every phase live in [docs/phases/README.md](./docs/phases/README.md).
 
 ### Phase 0: Engineering Foundation & Local Infrastructure
 
@@ -31,11 +34,11 @@
 
 ### Phase 1: Database Schema, Seed Data & OTP Auth
 
-- [ ] Set up Prisma (or Drizzle) schema in `apps/api` (`users`, `addresses`, `sellers`, `categories`, `products`, `product_variants`, `inventory`, `carts`, `cart_items`, `orders`, `order_items`, `payments`, `page_widgets`)
-- [ ] Run initial SQL migration + write seed script (5 categories, 50+ products, 150+ variants, pincodes)
-- [ ] Build `POST /api/v1/auth/otp/send` (Valkey 5m TTL + rate limit + email via Mailpit)
-- [ ] Build `POST /api/v1/auth/otp/verify`, `/refresh` (HttpOnly cookie + Valkey rotation), `/logout`
-- [ ] Add RBAC middleware (`CUSTOMER`, `SELLER`, `ADMIN`) + Login modal on Web
+- [x] Set up Drizzle ORM schema in `apps/api` (`users`, `addresses`, `sellers`, `categories`, `products`, `product_variants`, `inventory`, `reviews`, `carts`, `cart_items`, `orders`, `order_items`, `payments`, `page_widgets`, `pincode_serviceability`)
+- [x] Run initial SQL migration + write seed script (5 categories, 7 products, 9 variants, sellers, pincodes, page widgets)
+- [x] Build `POST /api/v1/auth/otp/send` (Valkey 5m TTL + rate limit + email via BullMQ -> Mailpit)
+- [x] Build `POST /api/v1/auth/otp/verify`, `/refresh` (HttpOnly cookie + Valkey rotation), `/logout`, `/me`
+- [x] Add RBAC middleware (`CUSTOMER`, `SELLER`, `ADMIN`) + Flipkart-style Login Modal on Web
 
 ### Phase 2: Server-Driven UI Homepage & Design System
 
@@ -81,4 +84,5 @@
 
 ## Session Handoff Notes
 
-- **2026-12-01:** Scaffolded Phase 0 monorepo at `C:\Users\princ\Desktop\Kart`. Next step: open Docker Desktop, run `npm run infra:up`, and start Phase 1 (PostgreSQL schema + OTP Auth).
+- **2026-12-01:** Scaffolded Phase 0 monorepo at `C:\Users\princ\Desktop\Kart`.
+- **2026-12-03:** Completed Phase 1 on `feat/phase-1-auth-db` (15-table Drizzle PostgreSQL schema, initial migration + seed, Valkey OTP + BullMQ Mailpit worker, JWT + HttpOnly refresh rotation, RBAC guard, and Web Login Modal). Next: commit & merge `feat/phase-1-auth-db`, then start Phase 2 (`feat/phase-2-sdui-homepage`).

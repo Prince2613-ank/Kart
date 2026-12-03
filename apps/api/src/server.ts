@@ -1,9 +1,12 @@
 import crypto from "node:crypto";
+import cookie from "@fastify/cookie";
 import cors from "@fastify/cors";
 import Fastify from "fastify";
 import { globalErrorHandler } from "./common/middleware/errorHandler.js";
 import { env } from "./config/env.js";
 import { closeAllClients } from "./lib/clients.js";
+import { closeQueue } from "./lib/queue.js";
+import { authRoutes } from "./modules/auth/auth.routes.js";
 import { healthRoutes } from "./modules/health/health.routes.js";
 
 export async function buildServer() {
@@ -22,6 +25,10 @@ export async function buildServer() {
     credentials: true,
   });
 
+  await app.register(cookie, {
+    secret: env.COOKIE_SECRET,
+  });
+
   app.setErrorHandler(globalErrorHandler);
 
   app.addHook("onSend", async (req, reply) => {
@@ -30,9 +37,10 @@ export async function buildServer() {
 
   // Feature-Group Module Routes
   await app.register(healthRoutes);
+  await app.register(authRoutes);
 
   app.addHook("onClose", async () => {
-    await closeAllClients();
+    await Promise.allSettled([closeQueue(), closeAllClients()]);
   });
 
   return app;

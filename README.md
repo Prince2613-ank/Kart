@@ -30,4 +30,4 @@ A production-grade e-commerce platform built step-by-step to master the complete
    - SeaweedFS S3 / Filer UI: `http://localhost:8333` / `http://localhost:8888`
    - Mailpit Inbox: `http://localhost:8025`
 
-See [PROGRESS.md](./PROGRESS.md) to track where you left off and what comes next.
+See [PROGRESS.md](./PROGRESS.md) to track where you left off, and [docs/phases/README.md](./docs/phases/README.md) for the detailed per-phase stack, install commands, file architecture, and requirements.

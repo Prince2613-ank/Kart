@@ -12,10 +12,12 @@
   "dependencies": {
     "@kart/shared": "*",
     "bullmq": "^5.43.0",
-    "ioredis": "^5.5.0"
+    "ioredis": "^5.5.0",
+    "nodemailer": "^10.6.3"
   },
   "devDependencies": {
     "@types/node": "^22.13.10",
+    "@types/nodemailer": "^8.0.2",
     "tsx": "^4.19.3",
     "typescript": "^5.8.2"
   }
