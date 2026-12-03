@@ -2,6 +2,7 @@ import { KART_QUEUE_NAME, type KartJobPayload } from "@kart/shared";
 import { Worker } from "bullmq";
 import { Redis } from "ioredis";
 import { handleSendOtpEmail } from "./handlers/sendOtpEmail.js";
+import { handleSyncSearchVariant } from "./handlers/syncSearchVariant.js";
 
 const valkeyUrl = process.env.VALKEY_URL ?? "redis://localhost:6379";
 
@@ -24,8 +25,7 @@ const worker = new Worker<KartJobPayload>(
         console.info(`[worker] Order confirmed pipeline for order=${payload.orderId}`);
         break;
       case "SYNC_SEARCH_VARIANT":
-        // Phase 3/7 will sync updated stock/price to Meilisearch
-        console.info(`[worker] Search sync for variant=${payload.variantId}`);
+        await handleSyncSearchVariant(payload.variantId);
         break;
     }
   },

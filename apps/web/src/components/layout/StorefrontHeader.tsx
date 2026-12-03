@@ -1,31 +1,22 @@
 "use client";
 
-import { LogOut, Search, ShieldCheck, ShoppingCart } from "lucide-react";
+import { LogOut, ShieldCheck, ShoppingCart } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { LoginModal } from "@/components/auth/LoginModal";
+import { SearchAutocomplete } from "@/components/search/SearchAutocomplete";
 import { logoutSession, testSellerRbac } from "@/lib/authClient";
 import { clearSession, setSession } from "@/store/slices/authSlice";
 import type { RootState } from "@/store/store";
 
 export function StorefrontHeader() {
-  const router = useRouter();
   const dispatch = useDispatch();
   const { user, accessToken } = useSelector((state: RootState) => state.auth);
   const totalItems = useSelector((state: RootState) => state.cart.totalItems);
 
-  const [query, setQuery] = useState("");
   const [loginOpen, setLoginOpen] = useState(false);
   const [rbacFeedback, setRbacFeedback] = useState<string | null>(null);
-
-  function handleSearchSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    const trimmed = query.trim();
-    if (!trimmed) return;
-    router.push(`/search?q=${encodeURIComponent(trimmed)}`);
-  }
 
   async function handleLogout() {
     await logoutSession();
@@ -50,21 +41,15 @@ export function StorefrontHeader() {
             </span>
           </Link>
 
-          <form
-            onSubmit={handleSearchSubmit}
-            className="flex flex-1 items-center rounded-sm bg-white px-3 py-1.5 text-sm text-gray-800 shadow-sm"
+          <Suspense
+            fallback={
+              <div className="flex-1 rounded-sm bg-white px-3 py-1.5 text-sm text-gray-400">
+                Search for products, brands and more
+              </div>
+            }
           >
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search for products, brands and more"
-              className="w-full bg-transparent outline-none"
-            />
-            <button type="submit" aria-label="Search">
-              <Search className="h-4 w-4 text-kart-blue" />
-            </button>
-          </form>
+            <SearchAutocomplete />
+          </Suspense>
 
           {user ? (
             <div className="flex items-center gap-2.5 text-sm">

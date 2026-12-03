@@ -6,14 +6,15 @@
 
 ## Current Active Task
 
-- **Active Phase:** Phase 2 Complete -> Ready to start **Phase 3 (Full-Text Search, Faceted Filtering & Caching)**
-- **Next Branch:** `git checkout -b feat/phase-3-search-cache`
-- **Verify Phase 2 Locally:**
+- **Active Phase:** Phase 3 Complete -> Ready to start **Phase 4 (Product Detail Page, Pincode Check & Cart)**
+- **Next Branch:** `git checkout -b feat/phase-4-pdp-cart`
+- **Verify Phase 3 Locally:**
   ```bash
   npm run infra:up
+  npm run search:reindex --workspace=@kart/api
   npm run dev:api
   npm run dev:web
-  # Open http://localhost:3000 -> Server-Driven UI Homepage & http://localhost:4001/api/v1/pages/home
+  # Open http://localhost:3000 -> type "iphne" in search bar -> test /search facets
   ```
 
 ---
@@ -47,9 +48,9 @@
 
 ### Phase 3: Search Engine, Faceted Filters & Caching
 
-- [ ] Index variants into Meilisearch (typo tolerance + filterable facets)
-- [ ] Build `GET /api/v1/search` & `GET /api/v1/search/suggest`
-- [ ] Build Product Listing Page (PLP) with left sticky facet sidebar synced to URL query params
+- [x] Index variants into Meilisearch (`search:reindex` + BullMQ `SYNC_SEARCH_VARIANT` worker)
+- [x] Build `GET /api/v1/search` & `GET /api/v1/search/suggest` with typo tolerance, facets & Valkey cache
+- [x] Build Product Listing Page (`/search`) with left sticky facet sidebar, sort tabs & autocomplete
 
 ### Phase 4: Product Detail Page (PDP), Pincode Check & Cart
 
@@ -86,3 +87,4 @@
 - **2026-12-01:** Scaffolded Phase 0 monorepo at `C:\Users\princ\Desktop\Kart`.
 - **2026-12-03:** Completed Phase 1 on `feat/phase-1-auth-db` (15-table Drizzle PostgreSQL schema, initial migration + seed, Valkey OTP + BullMQ Mailpit worker, JWT + HttpOnly refresh rotation, RBAC guard, and Web Login Modal). Next: commit & merge `feat/phase-1-auth-db`, then start Phase 2 (`feat/phase-2-sdui-homepage`).
 - **2026-12-03:** Completed Phase 2 on `feat/phase-2-sdui-homepage` (MultiWidget shared schemas, `/api/v1/pages/:slug` with Valkey cache-aside, Redux Toolkit store, Embla carousel, Flipkart design system & SSR homepage). Next: commit & merge PR into `develop`, then start Phase 3 (`feat/phase-3-search-cache`).
+- **2026-12-03:** Completed Phase 3 on `feat/phase-3-search-cache` (Meilisearch indexer + CLI + worker sync, `/api/v1/search` & `/suggest` with O(1) versioned Valkey cache, debounced SearchAutocomplete, and URL-synced faceted `/search` PLP). Next: commit & merge PR into `develop`, then start Phase 4 (`feat/phase-4-pdp-cart`).
