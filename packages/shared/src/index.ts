@@ -80,6 +80,7 @@ export type AuthSessionResponse = z.infer<typeof AuthSessionResponseSchema>;
 export const KART_QUEUE_NAME = "kart-events";
 
 export * from "./widgets.js";
+export * from "./search.js";
 
 export type KartJobPayload =
   | { type: "SEND_OTP_EMAIL"; email: string; otp: string }
