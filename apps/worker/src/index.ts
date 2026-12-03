@@ -1,6 +1,7 @@
 import { KART_QUEUE_NAME, type KartJobPayload } from "@kart/shared";
 import { Worker } from "bullmq";
 import { Redis } from "ioredis";
+import { handleSendOtpEmail } from "./handlers/sendOtpEmail.js";
 
 const valkeyUrl = process.env.VALKEY_URL ?? "redis://localhost:6379";
 
@@ -16,11 +17,10 @@ const worker = new Worker<KartJobPayload>(
 
     switch (payload.type) {
       case "SEND_OTP_EMAIL":
-        // Phase 1 will send via Nodemailer -> Mailpit (localhost:1025)
-        console.info(`[worker] OTP queued for ${payload.email}`);
+        await handleSendOtpEmail(payload.email, payload.otp);
         break;
       case "ORDER_CONFIRMED":
-        // Phase 6 will generate invoice PDF via Gotenberg & upload to MinIO
+        // Phase 6 will generate invoice PDF via Gotenberg & upload to SeaweedFS
         console.info(`[worker] Order confirmed pipeline for order=${payload.orderId}`);
         break;
       case "SYNC_SEARCH_VARIANT":

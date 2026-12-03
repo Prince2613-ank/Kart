@@ -13,6 +13,9 @@ const EnvSchema = z.object({
   S3_ACCESS_KEY: z.string().default("kart_s3"),
   S3_SECRET_KEY: z.string().default("kart_s3_pass"),
   S3_BUCKET: z.string().default("kart-media"),
+  JWT_ACCESS_SECRET: z.string().min(16).default("kart_dev_access_secret_change_in_prod_32chars"),
+  JWT_REFRESH_SECRET: z.string().min(16).default("kart_dev_refresh_secret_change_in_prod_32chars"),
+  COOKIE_SECRET: z.string().min(16).default("kart_dev_cookie_secret_change_in_prod_32chars"),
 });
 
 export type AppEnv = z.infer<typeof EnvSchema>;
