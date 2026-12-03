@@ -47,6 +47,36 @@ export const HealthResponseSchema = z.object({
 });
 export type HealthResponse = z.infer<typeof HealthResponseSchema>;
 
+export const SendOtpRequestSchema = z.object({
+  email: z.string().trim().toLowerCase().email("Enter a valid email address"),
+});
+export type SendOtpRequest = z.infer<typeof SendOtpRequestSchema>;
+
+export const VerifyOtpRequestSchema = z.object({
+  email: z.string().trim().toLowerCase().email("Enter a valid email address"),
+  otp: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, "OTP must be 6 digits"),
+  name: z.string().trim().min(2).max(80).optional(),
+});
+export type VerifyOtpRequest = z.infer<typeof VerifyOtpRequestSchema>;
+
+export const AuthUserSchema = z.object({
+  id: z.string().uuid(),
+  email: z.string().email(),
+  name: z.string().nullable(),
+  phone: z.string().nullable(),
+  role: UserRoleSchema,
+});
+export type AuthUser = z.infer<typeof AuthUserSchema>;
+
+export const AuthSessionResponseSchema = z.object({
+  accessToken: z.string(),
+  user: AuthUserSchema,
+});
+export type AuthSessionResponse = z.infer<typeof AuthSessionResponseSchema>;
+
 export const KART_QUEUE_NAME = "kart-events";
 
 export type KartJobPayload =
