@@ -549,7 +549,32 @@ async function main() {
         },
         isActive: true,
       },
+      {
+        pageSlug: "home",
+        position: 5,
+        widgetType: "GRID_4X4",
+        title: "Top Deals on Fashion, Appliances & Tech",
+        config: {
+          categorySlugs: ["fashion", "appliances", "mobiles", "electronics"],
+          limit: 8,
+          viewAllHref: "/search",
+        },
+        isActive: true,
+      },
     ]);
+  } else if (!existingWidgets.some((w) => w.widgetType === "GRID_4X4")) {
+    await db.insert(pageWidgets).values({
+      pageSlug: "home",
+      position: 5,
+      widgetType: "GRID_4X4",
+      title: "Top Deals on Fashion, Appliances & Tech",
+      config: {
+        categorySlugs: ["fashion", "appliances", "mobiles", "electronics"],
+        limit: 8,
+        viewAllHref: "/search",
+      },
+      isActive: true,
+    });
   }
 
   console.info("[db:seed] Seed completed successfully.");

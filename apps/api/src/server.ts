@@ -8,6 +8,8 @@ import { closeAllClients } from "./lib/clients.js";
 import { closeQueue } from "./lib/queue.js";
 import { authRoutes } from "./modules/auth/auth.routes.js";
 import { healthRoutes } from "./modules/health/health.routes.js";
+import { pagesRoutes } from "./modules/pages/pages.routes.js";
+import { searchRoutes } from "./modules/search/search.routes.js";
 
 export async function buildServer() {
   const app = Fastify({
@@ -38,6 +40,8 @@ export async function buildServer() {
   // Feature-Group Module Routes
   await app.register(healthRoutes);
   await app.register(authRoutes);
+  await app.register(pagesRoutes);
+  await app.register(searchRoutes);
 
   app.addHook("onClose", async () => {
     await Promise.allSettled([closeQueue(), closeAllClients()]);
