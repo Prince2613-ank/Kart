@@ -81,11 +81,25 @@ jobs:
         ports:
           - "7700:7700"
 
+      seaweedfs:
+        image: chrislusf/seaweedfs:latest
+        env:
+          AWS_ACCESS_KEY_ID: kart_s3
+          AWS_SECRET_ACCESS_KEY: kart_s3_pass
+          S3_BUCKET: kart-media
+        ports:
+          - "8333:8333"
+          - "9333:9333"
+
     env:
       DATABASE_URL: postgresql://kart:kart_dev_pass@localhost:5433/kart_db
       VALKEY_URL: redis://localhost:6379
       MEILI_URL: http://localhost:7700
       MEILI_MASTER_KEY: kart_meili_master_key_dev
+      S3_ENDPOINT: http://localhost:8333
+      S3_ACCESS_KEY: kart_s3
+      S3_SECRET_KEY: kart_s3_pass
+      S3_BUCKET: kart-media
 
     steps:
       - name: Checkout repository
@@ -96,6 +110,18 @@ jobs:
         with:
           node-version: 22
           cache: npm
+
+      - name: Prepare local CI env file
+        run: cp .env.example .env
+
+      - name: Wait for Meilisearch & SeaweedFS S3
+        run: |
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:7700/health >/dev/null && curl -s -o /dev/null http://localhost:8333; then
+              break
+            fi
+            sleep 1
+          done
 
       - name: Install dependencies
         run: npm ci
