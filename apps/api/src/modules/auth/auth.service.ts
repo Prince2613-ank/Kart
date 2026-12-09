@@ -18,6 +18,7 @@ import { authRepository } from "./auth.repository.js";
 import { signAccessJwt } from "./jwks.js";
 import { hashSecretValue, verifySecretValue } from "./password.js";
 import { consumeTokenBucket, createStepUpChallenge, verifyStepUpPayload } from "./rateLimiter.js";
+import { recordDeviceLoginGraph } from "../../db/neo4j.js";
 
 const OTP_TTL_SECONDS = 300; // 5 minutes
 const MAX_OTP_ATTEMPTS = 5;
@@ -135,6 +136,10 @@ export async function issueSessionTokens(
 
   if (valkey.status === "wait") await valkey.connect();
   await valkey.set(`refresh:${user.id}:${refreshJti}`, sessionId, "EX", REFRESH_TTL_SECONDS);
+
+  if (meta.deviceId) {
+    void recordDeviceLoginGraph(user.id, meta.deviceId, meta.ipAddress);
+  }
 
   return {
     session: { accessToken, user },

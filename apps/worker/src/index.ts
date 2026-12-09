@@ -5,6 +5,7 @@ import { handleExpireUnpaidOrder } from "./handlers/expireUnpaidOrder.js";
 import { handleOrderConfirmed } from "./handlers/orderConfirmed.js";
 import { handleSendOtpEmail } from "./handlers/sendOtpEmail.js";
 import { handleSyncSearchVariant } from "./handlers/syncSearchVariant.js";
+import { closeWorkerClients } from "./lib/clients.js";
 import { createDlq, pushToDlq } from "./queues/dlq.js";
 import { runWithJobSpan, shutdownWorkerTracing, startWorkerTracing } from "./telemetry.js";
 
@@ -65,6 +66,7 @@ async function shutdown(signal: string) {
   await worker.close();
   await dlq.close();
   await connection.quit();
+  await closeWorkerClients();
   await shutdownWorkerTracing();
   process.exit(0);
 }

@@ -1,7 +1,7 @@
 import type { CreateAddressRequest } from "@kart/shared";
 import { and, desc, eq } from "drizzle-orm";
-import { db } from "../../db/client.js";
-import { addresses } from "../../db/schema/index.js";
+import { identityDb as db } from "../../db/client.js";
+import { addresses } from "../../db/schema/identity.js";
 
 export const addressesRepository = {
   async listByUserId(userId: string) {

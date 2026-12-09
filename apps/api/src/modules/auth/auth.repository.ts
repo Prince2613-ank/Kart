@@ -1,6 +1,6 @@
 import { and, desc, eq, isNull } from "drizzle-orm";
-import { db } from "../../db/client.js";
-import { oauthClients, sellers, userSessions, users } from "../../db/schema/index.js";
+import { identityDb as db } from "../../db/client.js";
+import { oauthClients, sellers, userSessions, users } from "../../db/schema/identity.js";
 
 export const authRepository = {
   async findUserByEmail(email: string) {

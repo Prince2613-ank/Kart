@@ -1,20 +1,29 @@
 {
   "Servers": {
     "1": {
-      "Name": "Kart PostgreSQL (Docker)",
-      "Group": "Kart Local",
+      "Name": "Kart Identity DB (Docker)",
+      "Group": "Kart Polyglot PostgreSQL",
       "Host": "postgres",
       "Port": 5432,
-      "MaintenanceDB": "kart_db",
+      "MaintenanceDB": "kart_identity_db",
       "Username": "kart",
       "SSLMode": "prefer"
     },
     "2": {
-      "Name": "Kart PostgreSQL (Localhost 5433)",
-      "Group": "Kart Local",
-      "Host": "host.docker.internal",
-      "Port": 5433,
-      "MaintenanceDB": "kart_db",
+      "Name": "Kart Inventory DB (Docker)",
+      "Group": "Kart Polyglot PostgreSQL",
+      "Host": "postgres",
+      "Port": 5432,
+      "MaintenanceDB": "kart_inventory_db",
+      "Username": "kart",
+      "SSLMode": "prefer"
+    },
+    "3": {
+      "Name": "Kart Orders DB (Docker)",
+      "Group": "Kart Polyglot PostgreSQL",
+      "Host": "postgres",
+      "Port": 5432,
+      "MaintenanceDB": "kart_orders_db",
       "Username": "kart",
       "SSLMode": "prefer"
     }

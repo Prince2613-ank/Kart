@@ -11,6 +11,7 @@ services:
       - "${POSTGRES_PORT:-5433}:5432"
     volumes:
       - kart_postgres_data:/var/lib/postgresql/data
+      - ./infra/postgres/init-dbs.sql:/docker-entrypoint-initdb.d/init-dbs.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-kart} -d ${POSTGRES_DB:-kart_db}"]
       interval: 5s
@@ -114,9 +115,58 @@ services:
       postgres:
         condition: service_healthy
 
+  mongodb:
+    image: mongo:7
+    container_name: kart-mongodb
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_INITDB_ROOT_USERNAME:-kart}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_INITDB_ROOT_PASSWORD:-kart_mongo_pass}
+    ports:
+      - "27017:27017"
+    volumes:
+      - kart_mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:24-alpine
+    container_name: kart-clickhouse
+    restart: unless-stopped
+    environment:
+      CLICKHOUSE_DB: ${CLICKHOUSE_DB:-kart_analytics}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-kart}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-kart_ch_pass}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+    ports:
+      - "8123:8123"
+      - "9000:9000"
+    volumes:
+      - kart_clickhouse_data:/var/lib/clickhouse
+
+  neo4j:
+    image: neo4j:5-community
+    container_name: kart-neo4j
+    restart: unless-stopped
+    environment:
+      NEO4J_AUTH: ${NEO4J_USER:-neo4j}/${NEO4J_PASSWORD:-kart_neo4j_pass}
+      NEO4J_server_memory_heap_initial__size: 256m
+      NEO4J_server_memory_heap_max__size: 512m
+    ports:
+      - "7474:7474"
+      - "7687:7687"
+    volumes:
+      - kart_neo4j_data:/data
+
 volumes:
   kart_postgres_data:
   kart_valkey_data:
   kart_meili_data:
   kart_seaweed_data:
   kart_pgadmin_data:
+  kart_mongo_data:
+  kart_clickhouse_data:
+  kart_neo4j_data:

@@ -1,16 +1,11 @@
+import crypto from "node:crypto";
 import type { UpdateProfileRequest, ValidateCouponResponse } from "@kart/shared";
-import { and, desc, eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { AppError } from "../../common/errors/AppError.js";
-import { db } from "../../db/client.js";
-import {
-  categories,
-  coupons,
-  inventory,
-  products,
-  productVariants,
-  users,
-  wishlists,
-} from "../../db/schema/index.js";
+import { identityDb, inventoryDb } from "../../db/client.js";
+import { getMongoCollections } from "../../db/mongo.js";
+import { users } from "../../db/schema/identity.js";
+import { inventory } from "../../db/schema/inventory.js";
 
 export interface CouponRecord {
   code: string;
@@ -41,30 +36,23 @@ export function computeCouponDiscountPaise(
 
 export const commerceService = {
   async listActiveCoupons() {
-    const rows = await db
-      .select({
-        code: coupons.code,
-        title: coupons.title,
-        description: coupons.description,
-        discountType: coupons.discountType,
-        discountValue: coupons.discountValue,
-        maxDiscountPaise: coupons.maxDiscountPaise,
-        minOrderPaise: coupons.minOrderPaise,
-      })
-      .from(coupons)
-      .where(eq(coupons.isActive, true));
-
+    const { coupons } = await getMongoCollections();
+    const rows = await coupons.find({ isActive: true }).toArray();
     return rows.map((r) => ({
-      ...r,
+      code: r.code,
+      title: r.title,
+      description: r.description,
       discountType: r.discountType as "PERCENT" | "FLAT",
+      discountValue: r.discountValue,
+      maxDiscountPaise: r.maxDiscountPaise,
+      minOrderPaise: r.minOrderPaise,
     }));
   },
 
   async validateCoupon(codeRaw: string, subtotalPaise: number): Promise<ValidateCouponResponse> {
     const code = codeRaw.trim().toUpperCase();
-    const coupon = await db.query.coupons.findFirst({
-      where: and(eq(coupons.code, code), eq(coupons.isActive, true)),
-    });
+    const { coupons } = await getMongoCollections();
+    const coupon = await coupons.findOne({ code, isActive: true });
 
     if (!coupon) {
       return {
@@ -98,59 +86,63 @@ export const commerceService = {
   },
 
   async listWishlist(userId: string) {
-    const rows = await db
-      .select({
-        wishlistId: wishlists.id,
-        variantId: productVariants.id,
-        productId: products.id,
-        title: productVariants.title,
-        slug: productVariants.slug,
-        brand: products.brand,
-        categorySlug: categories.slug,
-        mrpPaise: productVariants.mrpPaise,
-        sellingPricePaise: productVariants.sellingPricePaise,
-        images: productVariants.images,
-        ratingAvg: products.ratingAvg,
-        ratingCount: products.ratingCount,
-        isAssured: products.isAssured,
-        availableQty: inventory.availableQty,
-        addedAt: wishlists.createdAt,
-      })
-      .from(wishlists)
-      .innerJoin(productVariants, eq(wishlists.variantId, productVariants.id))
-      .innerJoin(products, eq(productVariants.productId, products.id))
-      .innerJoin(categories, eq(products.categoryId, categories.id))
-      .leftJoin(inventory, eq(inventory.variantId, productVariants.id))
-      .where(eq(wishlists.userId, userId))
-      .orderBy(desc(wishlists.createdAt));
+    const { wishlists, productVariants, products, categories } = await getMongoCollections();
+    const wishlistDocs = await wishlists.find({ userId }).sort({ createdAt: -1 }).toArray();
+    if (wishlistDocs.length === 0) {
+      return { items: [], variantIds: [] };
+    }
 
-    const items = rows.map((r) => {
+    const variantIds = wishlistDocs.map((w) => w.variantId);
+    const [variantDocs, invRows] = await Promise.all([
+      productVariants.find({ _id: { $in: variantIds } }).toArray(),
+      inventoryDb.select().from(inventory).where(inArray(inventory.variantId, variantIds)),
+    ]);
+
+    const varMap = new Map(variantDocs.map((v) => [v._id, v]));
+    const prodIds = Array.from(new Set(variantDocs.map((v) => v.productId)));
+    const [prodDocs, catDocs] = await Promise.all([
+      products.find({ _id: { $in: prodIds } }).toArray(),
+      categories.find({}).toArray(),
+    ]);
+
+    const prodMap = new Map(prodDocs.map((p) => [p._id, p]));
+    const catMap = new Map(catDocs.map((c) => [c._id, c]));
+    const invMap = new Map(invRows.map((i) => [i.variantId, i.availableQty]));
+
+    const items = [];
+    for (const w of wishlistDocs) {
+      const v = varMap.get(w.variantId);
+      if (!v) continue;
+      const p = prodMap.get(v.productId);
+      if (!p) continue;
+      const c = catMap.get(p.categoryId);
       const discountPercent =
-        r.mrpPaise > 0
-          ? Math.max(0, Math.round(((r.mrpPaise - r.sellingPricePaise) / r.mrpPaise) * 100))
+        v.mrpPaise > 0
+          ? Math.max(0, Math.round(((v.mrpPaise - v.sellingPricePaise) / v.mrpPaise) * 100))
           : 0;
-      return {
-        wishlistId: r.wishlistId,
-        variantId: r.variantId,
-        addedAt: r.addedAt.toISOString(),
+
+      items.push({
+        wishlistId: w._id,
+        variantId: v._id,
+        addedAt: w.createdAt.toISOString(),
         product: {
-          variantId: r.variantId,
-          productId: r.productId,
-          title: r.title,
-          slug: r.slug,
-          brand: r.brand,
-          categorySlug: r.categorySlug,
-          mrpPaise: r.mrpPaise,
-          sellingPricePaise: r.sellingPricePaise,
+          variantId: v._id,
+          productId: p._id,
+          title: v.title,
+          slug: v.slug,
+          brand: p.brand,
+          categorySlug: c?.slug ?? "electronics",
+          mrpPaise: v.mrpPaise,
+          sellingPricePaise: v.sellingPricePaise,
           discountPercent,
-          imageUrl: r.images[0] ?? "/images/products/iph16-blk.jpg",
-          ratingAvg: r.ratingAvg,
-          ratingCount: r.ratingCount,
-          isAssured: r.isAssured,
-          inStock: (r.availableQty ?? 0) > 0,
+          imageUrl: v.images[0] ?? "/images/products/iph16-blk.jpg",
+          ratingAvg: p.ratingAvg,
+          ratingCount: p.ratingCount,
+          isAssured: p.isAssured,
+          inStock: (invMap.get(v._id) ?? 0) > 0,
         },
-      };
-    });
+      });
+    }
 
     return {
       items,
@@ -159,41 +151,38 @@ export const commerceService = {
   },
 
   async toggleWishlist(userId: string, variantId: string) {
-    const variant = await db.query.productVariants.findFirst({
-      where: eq(productVariants.id, variantId),
-    });
+    const { wishlists, productVariants } = await getMongoCollections();
+    const variant = await productVariants.findOne({ _id: variantId });
     if (!variant) {
       throw AppError.notFound("Product variant not found");
     }
 
-    const existing = await db.query.wishlists.findFirst({
-      where: and(eq(wishlists.userId, userId), eq(wishlists.variantId, variantId)),
-    });
-
+    const existing = await wishlists.findOne({ userId, variantId });
     let wishlisted = false;
     if (existing) {
-      await db.delete(wishlists).where(eq(wishlists.id, existing.id));
+      await wishlists.deleteOne({ _id: existing._id });
       wishlisted = false;
     } else {
-      await db.insert(wishlists).values({ userId, variantId });
+      await wishlists.insertOne({
+        _id: crypto.randomUUID(),
+        userId,
+        variantId,
+        createdAt: new Date(),
+      });
       wishlisted = true;
     }
 
-    const remaining = await db
-      .select({ variantId: wishlists.variantId })
-      .from(wishlists)
-      .where(eq(wishlists.userId, userId));
-
+    const remaining = await wishlists.find({ userId }).project({ variantId: 1 }).toArray();
     return {
       wishlisted,
-      variantIds: remaining.map((r) => r.variantId),
+      variantIds: remaining.map((r) => String(r.variantId)),
     };
   },
 
   async updateProfile(userId: string, input: UpdateProfileRequest) {
     const cleanPhone = input.phone?.trim() ? input.phone.trim() : null;
     try {
-      const [updated] = await db
+      const [updated] = await identityDb
         .update(users)
         .set({
           name: input.name.trim(),
@@ -213,6 +202,7 @@ export const commerceService = {
         name: updated.name,
         phone: updated.phone,
         role: updated.role,
+        hasPassword: Boolean(updated.passwordHash),
       };
     } catch (err) {
       if (typeof err === "object" && err !== null && "code" in err && err.code === "23505") {

@@ -1,58 +1,24 @@
-import { sql } from "drizzle-orm";
 import {
-  boolean,
-  check,
   index,
   integer,
   jsonb,
   pgTable,
   text,
   timestamp,
-  uniqueIndex,
   uuid,
   varchar,
 } from "drizzle-orm/pg-core";
-import { productVariants } from "./catalog.js";
 import { orderStatusEnum, paymentGatewayEnum, paymentStatusEnum } from "./enums.js";
-import { sellers, users } from "./users.js";
 
-export const carts = pgTable("carts", {
-  id: uuid("id").defaultRandom().primaryKey(),
-  userId: uuid("user_id")
-    .notNull()
-    .unique()
-    .references(() => users.id, { onDelete: "cascade" }),
-  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-});
-
-export const cartItems = pgTable(
-  "cart_items",
-  {
-    id: uuid("id").defaultRandom().primaryKey(),
-    cartId: uuid("cart_id")
-      .notNull()
-      .references(() => carts.id, { onDelete: "cascade" }),
-    variantId: uuid("variant_id")
-      .notNull()
-      .references(() => productVariants.id, { onDelete: "cascade" }),
-    quantity: integer("quantity").notNull().default(1),
-    savedForLater: boolean("saved_for_later").notNull().default(false),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (table) => [
-    uniqueIndex("cart_items_cart_variant_uidx").on(table.cartId, table.variantId),
-    check("cart_items_qty_positive", sql`${table.quantity} > 0`),
-  ]
-);
+export { orderStatusEnum, paymentGatewayEnum, paymentStatusEnum };
 
 export const orders = pgTable(
   "orders",
   {
     id: uuid("id").defaultRandom().primaryKey(),
     orderNumber: varchar("order_number", { length: 40 }).notNull().unique(),
-    userId: uuid("user_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "restrict" }),
+    // Opaque reference to kart_identity_db.users (no cross-database foreign key)
+    userId: uuid("user_id").notNull(),
     addressSnapshot: jsonb("address_snapshot").$type<Record<string, string>>().notNull(),
     subtotalPaise: integer("subtotal_paise").notNull(),
     discountPaise: integer("discount_paise").notNull().default(0),
@@ -80,12 +46,9 @@ export const orderItems = pgTable(
     orderId: uuid("order_id")
       .notNull()
       .references(() => orders.id, { onDelete: "cascade" }),
-    variantId: uuid("variant_id")
-      .notNull()
-      .references(() => productVariants.id, { onDelete: "restrict" }),
-    sellerId: uuid("seller_id")
-      .notNull()
-      .references(() => sellers.id, { onDelete: "restrict" }),
+    // Opaque references to MongoDB variants and Identity DB sellers
+    variantId: uuid("variant_id").notNull(),
+    sellerId: uuid("seller_id").notNull(),
     titleSnapshot: varchar("title_snapshot", { length: 280 }).notNull(),
     attributesSnapshot: jsonb("attributes_snapshot").$type<Record<string, string>>().notNull(),
     unitPricePaise: integer("unit_price_paise").notNull(),
@@ -115,4 +78,19 @@ export const payments = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [index("payments_order_id_idx").on(table.orderId)]
+);
+
+/** Transactional Outbox ensuring Saga/BullMQ events never split-brain from Order commits. */
+export const outboxEvents = pgTable(
+  "outbox_events",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    eventType: varchar("event_type", { length: 80 }).notNull(),
+    aggregateId: uuid("aggregate_id").notNull(),
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+    status: varchar("status", { length: 24 }).notNull().default("PENDING"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    publishedAt: timestamp("published_at", { withTimezone: true }),
+  },
+  (table) => [index("outbox_status_created_idx").on(table.status, table.createdAt)]
 );
