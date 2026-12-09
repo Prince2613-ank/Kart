@@ -1,13 +1,19 @@
 import { KART_QUEUE_NAME, type KartJobPayload } from "@kart/shared";
 import { Worker } from "bullmq";
 import { Redis } from "ioredis";
+import { handleExpireUnpaidOrder } from "./handlers/expireUnpaidOrder.js";
+import { handleOrderConfirmed } from "./handlers/orderConfirmed.js";
 import { handleSendOtpEmail } from "./handlers/sendOtpEmail.js";
+import { handleSyncSearchVariant } from "./handlers/syncSearchVariant.js";
+import { createDlq, pushToDlq } from "./queues/dlq.js";
 
 const valkeyUrl = process.env.VALKEY_URL ?? "redis://localhost:6379";
 
 const connection = new Redis(valkeyUrl, {
   maxRetriesPerRequest: null,
 });
+
+const dlq = createDlq(connection);
 
 const worker = new Worker<KartJobPayload>(
   KART_QUEUE_NAME,
@@ -20,12 +26,13 @@ const worker = new Worker<KartJobPayload>(
         await handleSendOtpEmail(payload.email, payload.otp);
         break;
       case "ORDER_CONFIRMED":
-        // Phase 6 will generate invoice PDF via Gotenberg & upload to SeaweedFS
-        console.info(`[worker] Order confirmed pipeline for order=${payload.orderId}`);
+        await handleOrderConfirmed(payload.orderId);
         break;
       case "SYNC_SEARCH_VARIANT":
-        // Phase 3/7 will sync updated stock/price to Meilisearch
-        console.info(`[worker] Search sync for variant=${payload.variantId}`);
+        await handleSyncSearchVariant(payload.variantId);
+        break;
+      case "EXPIRE_UNPAID_ORDER":
+        await handleExpireUnpaidOrder(payload.orderId);
         break;
     }
   },
@@ -41,11 +48,18 @@ worker.on("ready", () => {
 
 worker.on("failed", (job, err) => {
   console.error(`[worker] Job ${job?.id ?? "unknown"} failed:`, err.message);
+  if (job) {
+    const maxAttempts = job.opts.attempts ?? 1;
+    if (job.attemptsMade >= maxAttempts) {
+      void pushToDlq(dlq, job, err);
+    }
+  }
 });
 
 async function shutdown(signal: string) {
   console.info(`[worker] Received ${signal}, shutting down...`);
   await worker.close();
+  await dlq.close();
   await connection.quit();
   process.exit(0);
 }
