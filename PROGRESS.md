@@ -6,15 +6,15 @@
 
 ## Current Active Task
 
-- **Active Phase:** Phase 6 Complete -> Ready to start **Phase 7 (Seller Portal & Media Upload Pipeline)**
-- **Next Branch:** `git checkout -b feat/phase-7-seller-media`
-- **Verify Phase 6 Locally:**
+- **Active Phase:** Phase 7 Complete -> Ready to start **Phase 8 (Testing, CI/CD, Observability & Load Testing)**
+- **Next Branch:** `git checkout -b feat/phase-8-observability-tests`
+- **Verify Phase 7 Locally:**
   ```bash
   npm run infra:up
   npm run dev:api
   npm run dev:worker
   npm run dev:web
-  # Place a COD or Mock UPI order -> open /orders/[id] -> Download Tax Invoice (PDF) & check http://localhost:8025
+  # Login as seller@kart.local via http://localhost:8025 -> open /seller/products -> upload PNG/WebP -> edit SKU -> fulfill orders
   ```
 
 ---
@@ -73,8 +73,8 @@
 
 ### Phase 7: Seller Portal & Media Upload Pipeline
 
-- [ ] Build `/seller` dashboard with presigned MinIO image uploads + SKU stock/price edits
-- [ ] Auto-invalidate Valkey cache & enqueue Meilisearch re-index on SKU update
+- [x] Build `/seller` dashboard with presigned SeaweedFS image uploads (`imgproxy` WebP) + SKU stock/price edits
+- [x] Auto-invalidate Valkey cache & enqueue Meilisearch re-index on SKU update + multi-tenant IDOR protection & order fulfillment
 
 ### Phase 8: Testing, CI/CD, Observability & Load Testing
 
@@ -93,3 +93,4 @@
 - **2026-12-09:** Completed Phase 4 on `feat/phase-4-pdp-cart` (Catalog/Serviceability/Reviews API with Valkey cache-aside, Cart CRUD + guest preview + stock-capped merge, split sticky `/p/[slug]` PDP, and `/cart`). Next: commit & merge PR into `develop`, then start Phase 5 (`feat/phase-5-checkout-payments`).
 - **2026-12-09:** Completed Phase 5 on `feat/phase-5-checkout-payments` (Addresses API, deadlock-free Valkey + `SELECT FOR UPDATE` Checkout, `Idempotency-Key`, HMAC-SHA256 Mock Payment Gateway, 15-min expiry worker, and 10-thread concurrency test). Next: merge Phase 4 & 5 PRs into `develop`, then start Phase 6 (`feat/phase-6-worker-orders`).
 - **2026-12-09:** Completed Phase 6 on `feat/phase-6-worker-orders` (Gotenberg GST Tax Invoice PDF pipeline, SeaweedFS presigned download URLs, Mailpit attachment email, BullMQ DLQ, Order Cancellation with stock restore, `/orders` and `/orders/[id]` tracking UI). Next: start Phase 7 (`feat/phase-7-seller-media`).
+- **2026-12-09:** Completed Phase 7 on `feat/phase-7-seller-media` (`imgproxy` MIT WebP container + SeaweedFS direct CORS presigned PUT uploads, `/api/v1/seller/*` RBAC & multi-tenant IDOR protection, Valkey PDP/search invalidation + BullMQ `SYNC_SEARCH_VARIANT`, `/seller`, `/seller/products`, and `/seller/orders` fulfillment UI). Next: start Phase 8 (`feat/phase-8-observability-tests`).
