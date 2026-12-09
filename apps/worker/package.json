@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1187.0",
+    "@clickhouse/client": "^1.25.0",
     "@kart/shared": "*",
     "@opentelemetry/api": "^1.10.0",
     "@opentelemetry/exporter-trace-otlp-http": "^0.302.0",
@@ -20,6 +21,8 @@
     "bullmq": "^5.43.0",
     "ioredis": "^5.5.0",
     "meilisearch": "^0.48.2",
+    "mongodb": "^7.10.0",
+    "neo4j-driver": "^6.3.2",
     "nodemailer": "^10.6.3",
     "pg": "^8.23.1"
   },

@@ -1,6 +1,12 @@
-import { eq } from "drizzle-orm";
-import { db } from "../../db/client.js";
-import { categories, inventory, products, productVariants } from "../../db/schema/index.js";
+import { inArray } from "drizzle-orm";
+import { inventoryDb } from "../../db/client.js";
+import {
+  getMongoCollections,
+  type CategoryDoc,
+  type ProductDoc,
+  type ProductVariantDoc,
+} from "../../db/mongo.js";
+import { inventory } from "../../db/schema/inventory.js";
 
 export interface SearchDocument {
   variantId: string;
@@ -25,95 +31,85 @@ export interface SearchDocument {
   createdAtTs: number;
 }
 
-function mapRowToDoc(row: {
-  variantId: string;
-  productId: string;
-  sku: string;
-  title: string;
-  slug: string;
-  brand: string;
-  categorySlug: string;
-  categoryName: string;
-  description: string;
-  attributes: Record<string, string>;
-  mrpPaise: number;
-  sellingPricePaise: number;
-  images: string[];
-  ratingAvg: string;
-  ratingCount: number;
-  isAssured: boolean;
-  availableQty: number | null;
-  createdAt: Date;
-}): SearchDocument {
+function mapToDoc(
+  v: ProductVariantDoc,
+  p: ProductDoc,
+  c: CategoryDoc,
+  availableQty: number
+): SearchDocument {
   const discountPercent =
-    row.mrpPaise > 0
-      ? Math.max(0, Math.round(((row.mrpPaise - row.sellingPricePaise) / row.mrpPaise) * 100))
+    v.mrpPaise > 0
+      ? Math.max(0, Math.round(((v.mrpPaise - v.sellingPricePaise) / v.mrpPaise) * 100))
       : 0;
 
   return {
-    variantId: row.variantId,
-    productId: row.productId,
-    sku: row.sku,
-    title: row.title,
-    slug: row.slug,
-    brand: row.brand,
-    categorySlug: row.categorySlug,
-    categoryName: row.categoryName,
-    description: row.description,
-    attributesText: Object.entries(row.attributes)
-      .map(([k, v]) => `${k} ${v}`)
+    variantId: v._id,
+    productId: p._id,
+    sku: v.sku,
+    title: v.title,
+    slug: v.slug,
+    brand: p.brand,
+    categorySlug: c.slug,
+    categoryName: c.name,
+    description: p.description,
+    attributesText: Object.entries(v.attributes ?? {})
+      .map(([k, val]) => `${k} ${val}`)
       .join(" "),
-    mrpPaise: row.mrpPaise,
-    sellingPricePaise: row.sellingPricePaise,
+    mrpPaise: v.mrpPaise,
+    sellingPricePaise: v.sellingPricePaise,
     discountPercent,
-    imageUrl: row.images[0] ?? "https://placehold.co/400x400/png?text=Kart",
-    ratingAvg: row.ratingAvg,
-    ratingNumber: Number(row.ratingAvg),
-    ratingCount: row.ratingCount,
-    isAssured: row.isAssured,
-    inStock: (row.availableQty ?? 0) > 0,
-    createdAtTs: Math.floor(row.createdAt.getTime() / 1000),
+    imageUrl: v.images[0] ?? "https://placehold.co/400x400/png?text=Kart",
+    ratingAvg: p.ratingAvg,
+    ratingNumber: Number(p.ratingAvg),
+    ratingCount: p.ratingCount,
+    isAssured: p.isAssured,
+    inStock: availableQty > 0,
+    createdAtTs: Math.floor(v.createdAt.getTime() / 1000),
   };
-}
-
-function baseSearchSelect() {
-  return db
-    .select({
-      variantId: productVariants.id,
-      productId: products.id,
-      sku: productVariants.sku,
-      title: productVariants.title,
-      slug: productVariants.slug,
-      brand: products.brand,
-      categorySlug: categories.slug,
-      categoryName: categories.name,
-      description: products.description,
-      attributes: productVariants.attributes,
-      mrpPaise: productVariants.mrpPaise,
-      sellingPricePaise: productVariants.sellingPricePaise,
-      images: productVariants.images,
-      ratingAvg: products.ratingAvg,
-      ratingCount: products.ratingCount,
-      isAssured: products.isAssured,
-      availableQty: inventory.availableQty,
-      createdAt: productVariants.createdAt,
-    })
-    .from(productVariants)
-    .innerJoin(products, eq(productVariants.productId, products.id))
-    .innerJoin(categories, eq(products.categoryId, categories.id))
-    .leftJoin(inventory, eq(inventory.variantId, productVariants.id));
 }
 
 export const searchRepository = {
   async findAllActiveForIndexing(): Promise<SearchDocument[]> {
-    const rows = await baseSearchSelect().where(eq(productVariants.isActive, true));
-    return rows.map(mapRowToDoc);
+    const { categories, products, productVariants } = await getMongoCollections();
+    const [variantDocs, productDocs, categoryDocs, invRows] = await Promise.all([
+      productVariants.find({ isActive: true }).toArray(),
+      products.find({}).toArray(),
+      categories.find({}).toArray(),
+      inventoryDb.select().from(inventory),
+    ]);
+
+    const prodMap = new Map(productDocs.map((p) => [p._id, p]));
+    const catMap = new Map(categoryDocs.map((c) => [c._id, c]));
+    const qtyMap = new Map(invRows.map((r) => [r.variantId, r.availableQty]));
+
+    const docs: SearchDocument[] = [];
+    for (const v of variantDocs) {
+      const p = prodMap.get(v.productId);
+      if (!p) continue;
+      const c = catMap.get(p.categoryId);
+      if (!c) continue;
+      docs.push(mapToDoc(v, p, c, qtyMap.get(v._id) ?? 0));
+    }
+    return docs;
   },
 
   async findVariantForIndexing(variantId: string): Promise<SearchDocument | null> {
-    const rows = await baseSearchSelect().where(eq(productVariants.id, variantId));
-    const row = rows[0];
-    if (!row) return null;
-    return mapRowToDoc(row);
+    const { categories, products, productVariants } = await getMongoCollections();
+    const variant = await productVariants.findOne({ _id: variantId });
+    if (!variant) return null;
+
+    const product = await products.findOne({ _id: variant.productId });
+    if (!product) return null;
+
+    const [category, invRows] = await Promise.all([
+      categories.findOne({ _id: product.categoryId }),
+      inventoryDb
+        .select({ availableQty: inventory.availableQty })
+        .from(inventory)
+        .where(inArray(inventory.variantId, [variantId])),
+    ]);
+    if (!category) return null;
+
+    return mapToDoc(variant, product, category, invRows[0]?.availableQty ?? 0);
   },
 };

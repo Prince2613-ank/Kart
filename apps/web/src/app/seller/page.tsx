@@ -4,11 +4,13 @@ import type {
   CreateOAuthClientResponse,
   OAuthClientDto,
   OAuthScope,
+  SellerClickHouseAnalytics,
   SellerDashboardResponse,
 } from "@kart/shared";
 import {
   AlertTriangle,
   ArrowRight,
+  BarChart3,
   Boxes,
   ClipboardCheck,
   IndianRupee,
@@ -21,12 +23,17 @@ import { useSelector } from "react-redux";
 import { SellerShell } from "@/components/seller/SellerShell";
 import { createOAuthClientApi, fetchOAuthClients, revokeOAuthClientApi } from "@/lib/authClient";
 import { formatPaiseToInr } from "@/lib/formatPrice";
-import { fetchSellerDashboard, updateSellerVariant } from "@/lib/sellerClient";
+import {
+  fetchSellerAnalytics,
+  fetchSellerDashboard,
+  updateSellerVariant,
+} from "@/lib/sellerClient";
 import type { RootState } from "@/store/store";
 
 export default function SellerOverviewPage() {
   const { accessToken, user } = useSelector((state: RootState) => state.auth);
   const [data, setData] = useState<SellerDashboardResponse | null>(null);
+  const [analytics, setAnalytics] = useState<SellerClickHouseAnalytics | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -42,11 +49,13 @@ export default function SellerOverviewPage() {
   const loadDashboard = useCallback(async () => {
     if (!accessToken) return;
     try {
-      const [res, clients] = await Promise.all([
+      const [res, stats, clients] = await Promise.all([
         fetchSellerDashboard(accessToken),
+        fetchSellerAnalytics(accessToken).catch(() => null),
         fetchOAuthClients(accessToken),
       ]);
       setData(res);
+      setAnalytics(stats);
       setOauthClients(clients);
       setError(null);
     } catch (err) {
@@ -265,6 +274,58 @@ export default function SellerOverviewPage() {
               </div>
             </div>
           </div>
+
+          {/* ClickHouse OLAP Real-Time Storefront Telemetry */}
+          {analytics && (
+            <div className="mt-4 rounded-sm border border-gray-200 bg-white p-5 shadow-xs">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h3 className="flex items-center gap-2 text-sm font-bold text-gray-900">
+                  <BarChart3 className="h-4 w-4 text-kart-blue" />
+                  ClickHouse OLAP Real-Time Storefront Analytics
+                </h3>
+                <span className="rounded-sm bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-kart-blue">
+                  MergeTree Columnar Stream
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <div className="rounded-sm border border-gray-100 bg-gray-50 p-3">
+                  <p className="text-[11px] font-medium text-gray-500">Product Views</p>
+                  <p className="mt-1 text-lg font-bold text-gray-900">
+                    {analytics.totalProductViews}
+                  </p>
+                </div>
+                <div className="rounded-sm border border-gray-100 bg-gray-50 p-3">
+                  <p className="text-[11px] font-medium text-gray-500">Marketplace Searches</p>
+                  <p className="mt-1 text-lg font-bold text-gray-900">
+                    {analytics.totalSearchQueries}
+                  </p>
+                </div>
+                <div className="rounded-sm border border-gray-100 bg-gray-50 p-3">
+                  <p className="text-[11px] font-medium text-gray-500">Confirmed Units</p>
+                  <p className="mt-1 text-lg font-bold text-gray-900">{analytics.confirmedUnits}</p>
+                </div>
+                <div className="rounded-sm border border-gray-100 bg-gray-50 p-3">
+                  <p className="text-[11px] font-medium text-gray-500">ClickHouse Settled GMV</p>
+                  <p className="mt-1 text-lg font-bold text-kart-green">
+                    {formatPaiseToInr(analytics.confirmedOrdersGmvPaise)}
+                  </p>
+                </div>
+              </div>
+              {analytics.topSearchTerms.length > 0 && (
+                <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+                  <span className="font-semibold text-gray-600">Top Searches:</span>
+                  {analytics.topSearchTerms.map((term) => (
+                    <span
+                      key={term.query}
+                      className="rounded-sm border border-gray-200 bg-gray-50 px-2 py-0.5 text-[11px] font-medium text-gray-700"
+                    >
+                      {term.query} ({term.hits})
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Seller Developer OAuth 2.0 Client Credentials */}
           <div className="mt-4 rounded-sm border border-gray-200 bg-white p-5 shadow-xs">

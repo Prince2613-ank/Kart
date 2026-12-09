@@ -144,3 +144,11 @@ export interface SellerDashboardResponse {
   categories: SellerCategoryOption[];
   lowStockVariants: SellerVariantItemDto[];
 }
+
+export interface SellerClickHouseAnalytics {
+  totalProductViews: number;
+  totalSearchQueries: number;
+  confirmedOrdersGmvPaise: number;
+  confirmedUnits: number;
+  topSearchTerms: Array<{ query: string; hits: number }>;
+}

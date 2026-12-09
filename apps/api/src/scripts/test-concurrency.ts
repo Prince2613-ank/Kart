@@ -1,30 +1,17 @@
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { eq } from "drizzle-orm";
-import { SignJWT } from "jose";
-import { env } from "../config/env.js";
-import { db } from "../db/client.js";
-import {
-  addresses,
-  cartItems,
-  carts,
-  inventory,
-  orders,
-  productVariants,
-  users,
-} from "../db/schema/index.js";
+import { identityDb, inventoryDb, ordersDb } from "../db/client.js";
+import { getMongoCollections } from "../db/mongo.js";
+import { addresses, inventory, orders, users } from "../db/schema/index.js";
+import { valkey } from "../lib/clients.js";
+import { signAccessJwt } from "../modules/auth/jwks.js";
+import { cartRepository } from "../modules/cart/cart.repository.js";
 import { computeWebhookSignature } from "../modules/payments/payments.service.js";
 import { buildServer } from "../server.js";
 
-const accessKey = new TextEncoder().encode(env.JWT_ACCESS_SECRET);
-
 async function signTestJwt(userId: string, email: string) {
-  return new SignJWT({ email, role: "CUSTOMER" })
-    .setProtectedHeader({ alg: "HS256" })
-    .setSubject(userId)
-    .setIssuedAt()
-    .setExpirationTime("15m")
-    .sign(accessKey);
+  return signAccessJwt({ email, role: "CUSTOMER" }, userId, crypto.randomUUID(), "15m");
 }
 
 async function main() {
@@ -32,29 +19,28 @@ async function main() {
   const createdUserIds: string[] = [];
   const createdOrderIds: string[] = [];
 
-  const targetVariant = await db.query.productVariants.findFirst({
-    where: eq(productVariants.sku, "NTH2A-WHT-256"),
-  });
+  const { productVariants } = await getMongoCollections();
+  const targetVariant = await productVariants.findOne({ sku: "NTH2A-WHT-256" });
   assert(targetVariant, "Seeded variant NTH2A-WHT-256 must exist");
 
   // Ensure starting stock = 1, reserved = 0
-  await db
+  await inventoryDb
     .update(inventory)
     .set({ availableQty: 1, reservedQty: 0 })
-    .where(eq(inventory.variantId, targetVariant.id));
+    .where(eq(inventory.variantId, targetVariant._id));
 
   try {
-    // 1. Prepare 10 independent shoppers each with NTH2A-WHT-256 in their cart
+    // 1. Prepare 10 independent shoppers each with NTH2A-WHT-256 in their Valkey cart
     const shoppers: Array<{ userId: string; token: string; addressId: string }> = [];
     for (let i = 0; i < 10; i++) {
       const email = `race-${i}-${Date.now()}@kart.local`;
-      const [u] = await db
+      const [u] = await identityDb
         .insert(users)
         .values({ email, name: `Racer ${i}`, role: "CUSTOMER" })
         .returning();
       createdUserIds.push(u!.id);
 
-      const [addr] = await db
+      const [addr] = await identityDb
         .insert(addresses)
         .values({
           userId: u!.id,
@@ -69,13 +55,7 @@ async function main() {
         })
         .returning();
 
-      const [cart] = await db.insert(carts).values({ userId: u!.id }).returning();
-      await db.insert(cartItems).values({
-        cartId: cart!.id,
-        variantId: targetVariant.id,
-        quantity: 1,
-        savedForLater: false,
-      });
+      await cartRepository.insertCartItem(u!.id, targetVariant._id, 1);
 
       const token = await signTestJwt(u!.id, email);
       shoppers.push({ userId: u!.id, token, addressId: addr!.id });
@@ -118,8 +98,8 @@ async function main() {
     };
     createdOrderIds.push(winnerBody.orderId);
 
-    const invAfterLock = await db.query.inventory.findFirst({
-      where: eq(inventory.variantId, targetVariant.id),
+    const invAfterLock = await inventoryDb.query.inventory.findFirst({
+      where: eq(inventory.variantId, targetVariant._id),
     });
     assert.equal(invAfterLock?.availableQty, 0);
     assert.equal(invAfterLock?.reservedQty, 1);
@@ -187,15 +167,16 @@ async function main() {
   } finally {
     // Clean up test orders, users, and restore stock=1 on NTH2A-WHT-256
     for (const orderId of createdOrderIds) {
-      await db.delete(orders).where(eq(orders.id, orderId));
+      await ordersDb.delete(orders).where(eq(orders.id, orderId));
     }
     for (const userId of createdUserIds) {
-      await db.delete(users).where(eq(users.id, userId));
+      await valkey.del(`kart:cart:${userId}`);
+      await identityDb.delete(users).where(eq(users.id, userId));
     }
-    await db
+    await inventoryDb
       .update(inventory)
       .set({ availableQty: 1, reservedQty: 0 })
-      .where(eq(inventory.variantId, targetVariant.id));
+      .where(eq(inventory.variantId, targetVariant._id));
 
     await app.close();
   }

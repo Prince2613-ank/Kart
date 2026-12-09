@@ -10,10 +10,25 @@ import { Redis } from "ioredis";
 import { MeiliSearch } from "meilisearch";
 import { Pool } from "pg";
 import { env } from "../config/env.js";
+import { clickhouse } from "../db/clickhouse.js";
+import { mongoClient } from "../db/mongo.js";
+import { neo4jDriver } from "../db/neo4j.js";
 
-export const pgPool = new Pool({
-  connectionString: env.DATABASE_URL,
-  max: 10,
+export const identityPool = new Pool({
+  connectionString: env.IDENTITY_DATABASE_URL,
+  max: 15,
+  connectionTimeoutMillis: 2000,
+});
+
+export const inventoryPool = new Pool({
+  connectionString: env.INVENTORY_DATABASE_URL,
+  max: 20,
+  connectionTimeoutMillis: 2000,
+});
+
+export const ordersPool = new Pool({
+  connectionString: env.ORDERS_DATABASE_URL,
+  max: 20,
   connectionTimeoutMillis: 2000,
 });
 
@@ -94,27 +109,57 @@ async function measureProbe(fn: () => Promise<void>): Promise<DependencyStatus> 
 }
 
 export async function checkAllDependencies() {
-  const [postgres, valkeyStatus, meilisearch, s3] = await Promise.all([
-    measureProbe(async () => {
-      await pgPool.query("SELECT 1");
-    }),
-    measureProbe(async () => {
-      if (valkey.status === "wait") {
-        await valkey.connect();
-      }
-      await valkey.ping();
-    }),
-    measureProbe(async () => {
-      await meili.health();
-    }),
-    measureProbe(async () => {
-      await s3Client.send(new ListBucketsCommand({}));
-    }),
-  ]);
+  const [postgres, valkeyStatus, meilisearch, s3, mongodb, clickhouseStatus, neo4jStatus] =
+    await Promise.all([
+      measureProbe(async () => {
+        await Promise.all([
+          identityPool.query("SELECT 1"),
+          inventoryPool.query("SELECT 1"),
+          ordersPool.query("SELECT 1"),
+        ]);
+      }),
+      measureProbe(async () => {
+        if (valkey.status === "wait") {
+          await valkey.connect();
+        }
+        await valkey.ping();
+      }),
+      measureProbe(async () => {
+        await meili.health();
+      }),
+      measureProbe(async () => {
+        await s3Client.send(new ListBucketsCommand({}));
+      }),
+      measureProbe(async () => {
+        await mongoClient.db("admin").command({ ping: 1 });
+      }),
+      measureProbe(async () => {
+        await clickhouse.ping();
+      }),
+      measureProbe(async () => {
+        await neo4jDriver.verifyConnectivity();
+      }),
+    ]);
 
-  return { postgres, valkey: valkeyStatus, meilisearch, s3 };
+  return {
+    postgres,
+    valkey: valkeyStatus,
+    meilisearch,
+    s3,
+    mongodb,
+    clickhouse: clickhouseStatus,
+    neo4j: neo4jStatus,
+  };
 }
 
 export async function closeAllClients() {
-  await Promise.allSettled([pgPool.end(), valkey.quit()]);
+  await Promise.allSettled([
+    identityPool.end(),
+    inventoryPool.end(),
+    ordersPool.end(),
+    valkey.quit(),
+    mongoClient.close(),
+    clickhouse.close(),
+    neo4jDriver.close(),
+  ]);
 }

@@ -13,6 +13,7 @@ import type {
 } from "@kart/shared";
 import { AppError } from "../../common/errors/AppError.js";
 import { env } from "../../config/env.js";
+import { getSellerClickHouseStats } from "../../db/clickhouse.js";
 import { ensureMediaBucketReady, s3Client, valkey } from "../../lib/clients.js";
 import { kartQueue } from "../../lib/queue.js";
 import { SEARCH_CACHE_VERSION_KEY } from "../search/search.indexer.js";
@@ -129,6 +130,11 @@ export const sellerService = {
       categories: categoryList,
       lowStockVariants: lowStockVariants.slice(0, 8),
     };
+  },
+
+  async getAnalytics(userId: string, role: UserRole) {
+    const seller = await resolveSellerForUser(userId, role);
+    return getSellerClickHouseStats(seller.id);
   },
 
   async listProducts(userId: string, role: UserRole) {
