@@ -6,7 +6,9 @@ import { handleOrderConfirmed } from "./handlers/orderConfirmed.js";
 import { handleSendOtpEmail } from "./handlers/sendOtpEmail.js";
 import { handleSyncSearchVariant } from "./handlers/syncSearchVariant.js";
 import { createDlq, pushToDlq } from "./queues/dlq.js";
+import { runWithJobSpan, shutdownWorkerTracing, startWorkerTracing } from "./telemetry.js";
 
+startWorkerTracing();
 const valkeyUrl = process.env.VALKEY_URL ?? "redis://localhost:6379";
 
 const connection = new Redis(valkeyUrl, {
@@ -21,20 +23,22 @@ const worker = new Worker<KartJobPayload>(
     const payload = job.data;
     console.info(`[worker] Processing job ${job.id} (${payload.type})`);
 
-    switch (payload.type) {
-      case "SEND_OTP_EMAIL":
-        await handleSendOtpEmail(payload.email, payload.otp);
-        break;
-      case "ORDER_CONFIRMED":
-        await handleOrderConfirmed(payload.orderId);
-        break;
-      case "SYNC_SEARCH_VARIANT":
-        await handleSyncSearchVariant(payload.variantId);
-        break;
-      case "EXPIRE_UNPAID_ORDER":
-        await handleExpireUnpaidOrder(payload.orderId);
-        break;
-    }
+    await runWithJobSpan(job.id, payload.type, payload._traceparent, async () => {
+      switch (payload.type) {
+        case "SEND_OTP_EMAIL":
+          await handleSendOtpEmail(payload.email, payload.otp);
+          break;
+        case "ORDER_CONFIRMED":
+          await handleOrderConfirmed(payload.orderId);
+          break;
+        case "SYNC_SEARCH_VARIANT":
+          await handleSyncSearchVariant(payload.variantId);
+          break;
+        case "EXPIRE_UNPAID_ORDER":
+          await handleExpireUnpaidOrder(payload.orderId);
+          break;
+      }
+    });
   },
   {
     connection,
@@ -61,6 +65,7 @@ async function shutdown(signal: string) {
   await worker.close();
   await dlq.close();
   await connection.quit();
+  await shutdownWorkerTracing();
   process.exit(0);
 }
 

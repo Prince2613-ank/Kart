@@ -7,6 +7,7 @@ import {
   createApiLogStream,
   registerObservabilityMetrics,
 } from "./common/observability/metrics.js";
+import { registerTracingHooks } from "./common/observability/tracing.js";
 import { env } from "./config/env.js";
 import { closeAllClients } from "./lib/clients.js";
 import { closeQueue } from "./lib/queue.js";
@@ -51,9 +52,13 @@ export async function buildServer() {
   app.setErrorHandler(globalErrorHandler);
 
   await registerObservabilityMetrics(app);
+  registerTracingHooks(app);
 
   app.addHook("onSend", async (req, reply) => {
     reply.header("x-request-id", req.id);
+    if (process.env.HOSTNAME) {
+      reply.header("x-served-by", process.env.HOSTNAME);
+    }
   });
 
   // Feature-Group Module Routes
