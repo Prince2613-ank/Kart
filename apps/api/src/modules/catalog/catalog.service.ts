@@ -1,4 +1,5 @@
 import type {
+  CreateQuestionRequest,
   CreateReviewRequest,
   PincodeServiceabilityResponse,
   ProductDetailResponse,
@@ -20,6 +21,13 @@ function formatEstimatedDelivery(deliveryDays: number): string {
     day: "numeric",
   });
   return `Delivery by ${formatted}`;
+}
+
+async function invalidateProductSlugs(slugs: string[]) {
+  if (slugs.length === 0) return;
+  if (valkey.status === "wait") await valkey.connect();
+  const keys = Array.from(new Set(slugs)).map((s) => `product:${s}`);
+  if (keys.length > 0) await valkey.del(...keys);
 }
 
 export const catalogService = {
@@ -120,9 +128,42 @@ export const catalogService = {
         title: r.title,
         comment: r.comment,
         isVerifiedPurchase: r.isVerifiedPurchase,
+        helpfulCount: r.helpfulCount,
         authorName: r.authorName ?? r.authorEmail.split("@")[0] ?? "Kart Customer",
         createdAt: r.createdAt.toISOString(),
       })),
+      questions: raw.questions.map((q) => ({
+        id: q.id,
+        question: q.question,
+        answer: q.answer,
+        answeredByName: q.answeredByName,
+        helpfulCount: q.helpfulCount,
+        authorName: q.authorName ?? q.authorEmail.split("@")[0] ?? "Kart Shopper",
+        createdAt: q.createdAt.toISOString(),
+        answeredAt: q.answeredAt ? q.answeredAt.toISOString() : null,
+      })),
+      similarProducts: raw.similarRows.map((s) => {
+        const discountPercent =
+          s.mrpPaise > 0
+            ? Math.max(0, Math.round(((s.mrpPaise - s.sellingPricePaise) / s.mrpPaise) * 100))
+            : 0;
+        return {
+          variantId: s.variantId,
+          productId: s.productId,
+          title: s.title,
+          slug: s.slug,
+          brand: s.brand,
+          categorySlug: s.categorySlug,
+          mrpPaise: s.mrpPaise,
+          sellingPricePaise: s.sellingPricePaise,
+          discountPercent,
+          imageUrl: s.images[0] ?? "/images/products/iph16-blk.jpg",
+          ratingAvg: s.ratingAvg,
+          ratingCount: s.ratingCount,
+          isAssured: s.isAssured,
+          inStock: (s.availableQty ?? 0) > 0,
+        };
+      }),
     };
 
     await valkey.set(cacheKey, JSON.stringify(data), "EX", PRODUCT_CACHE_TTL);
@@ -177,12 +218,56 @@ export const catalogService = {
       throw AppError.notFound("Product not found");
     }
 
+    await invalidateProductSlugs(result.slugsToInvalidate);
+    return result.review;
+  },
+
+  async markReviewHelpful(reviewId: string, userId: string) {
     if (valkey.status === "wait") await valkey.connect();
-    const cacheKeys = result.slugsToInvalidate.map((s) => `product:${s}`);
-    if (cacheKeys.length > 0) {
-      await valkey.del(...cacheKeys);
+    const voteKey = `review:helpful:${reviewId}:${userId}`;
+    const alreadyVoted = await valkey.get(voteKey);
+    if (alreadyVoted) {
+      throw AppError.conflict("You have already marked this review helpful");
     }
 
-    return result.review;
+    const res = await catalogRepository.incrementReviewHelpful(reviewId);
+    if (!res) {
+      throw AppError.notFound("Review not found");
+    }
+
+    await valkey.set(voteKey, "1", "EX", 86400 * 30);
+    await invalidateProductSlugs(res.slugsToInvalidate);
+    return { reviewId: res.reviewId, helpfulCount: res.helpfulCount };
+  },
+
+  async askQuestion(productId: string, userId: string, input: CreateQuestionRequest) {
+    const res = await catalogRepository.createQuestion(productId, userId, input.question);
+    if (!res) {
+      throw AppError.notFound("Product not found");
+    }
+    await invalidateProductSlugs(res.slugsToInvalidate);
+    return res.question;
+  },
+
+  async answerQuestion(questionId: string, answeredByName: string, answerText: string) {
+    const res = await catalogRepository.answerQuestion(questionId, answeredByName, answerText);
+    if (!res) {
+      throw AppError.notFound("Question not found");
+    }
+    await invalidateProductSlugs(res.slugsToInvalidate);
+    return res.question;
+  },
+
+  async compareVariants(variantIds: string[]) {
+    const rows = await catalogRepository.findVariantsForCompare(variantIds.slice(0, 4));
+    return rows.map((r) => ({
+      ...r,
+      discountPercent:
+        r.mrpPaise > 0
+          ? Math.max(0, Math.round(((r.mrpPaise - r.sellingPricePaise) / r.mrpPaise) * 100))
+          : 0,
+      imageUrl: r.images[0] ?? "/images/products/iph16-blk.jpg",
+      inStock: (r.availableQty ?? 0) > 0,
+    }));
   },
 };

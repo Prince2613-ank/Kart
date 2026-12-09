@@ -25,6 +25,7 @@ export async function ensureSearchIndexSettings() {
       "brand",
       "categorySlug",
       "sellingPricePaise",
+      "discountPercent",
       "ratingNumber",
       "isAssured",
       "inStock",

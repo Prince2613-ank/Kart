@@ -11,6 +11,11 @@ import { Footer } from "@/components/layout/Footer";
 import { StorefrontHeader } from "@/components/layout/StorefrontHeader";
 import { clearGuestCart, fetchCart, getGuestCart, mergeGuestCartApi } from "@/lib/cartClient";
 import { createAddress, fetchAddresses, placeOrder } from "@/lib/checkoutClient";
+import {
+  getSelectedCouponDraft,
+  setSelectedCouponDraft,
+  validateCouponApi,
+} from "@/lib/commerceClient";
 import { formatPaiseToInr } from "@/lib/formatPrice";
 import { setSession } from "@/store/slices/authSlice";
 import { setCartCount } from "@/store/slices/cartSlice";
@@ -51,6 +56,11 @@ export default function CheckoutPage() {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [couponCode, setCouponCode] = useState("");
+  const [couponDiscountPaise, setCouponDiscountPaise] = useState(0);
+  const [couponMsg, setCouponMsg] = useState<string | null>(null);
+  const [useGstInvoice, setUseGstInvoice] = useState(false);
+  const [buyerGstin, setBuyerGstin] = useState("");
 
   // Stable Idempotency-Key per checkout attempt prevents double orders on retry/double-click
   const idempotencyKeyRef = useRef<string>("");
@@ -80,6 +90,17 @@ export default function CheckoutPage() {
       const [cartData, addressList] = await Promise.all([cartPromise, fetchAddresses(accessToken)]);
       setCart(cartData);
       dispatch(setCartCount(cartData.summary.itemCount));
+
+      const draft = getSelectedCouponDraft();
+      const sellingSubtotal = cartData.summary.totalMrpPaise - cartData.summary.totalDiscountPaise;
+      if (draft && sellingSubtotal > 0) {
+        const res = await validateCouponApi(draft, sellingSubtotal).catch(() => null);
+        if (res?.valid) {
+          setCouponCode(res.code);
+          setCouponDiscountPaise(res.discountPaise);
+          setCouponMsg(res.message);
+        }
+      }
       setAddresses(addressList);
       const def = addressList.find((a) => a.isDefault) ?? addressList[0];
       if (def) setSelectedAddressId(def.id);
@@ -129,8 +150,11 @@ export default function CheckoutPage() {
       const res = await placeOrder(accessToken, key, {
         addressId: selectedAddressId,
         paymentMethod,
+        ...(couponDiscountPaise > 0 && couponCode ? { couponCode } : {}),
+        ...(useGstInvoice && buyerGstin.trim() ? { buyerGstin: buyerGstin.trim() } : {}),
       });
 
+      setSelectedCouponDraft(null);
       dispatch(setCartCount(0));
       if (res.paymentUrl) {
         router.push(res.paymentUrl);
@@ -475,6 +499,68 @@ export default function CheckoutPage() {
                       </label>
                     ))}
 
+                    {/* GST Business Invoice + Promo Coupon */}
+                    <div className="space-y-3 rounded-sm border border-gray-200 bg-gray-50 p-3.5 text-xs">
+                      <label className="flex cursor-pointer items-center gap-2 font-semibold text-gray-800">
+                        <input
+                          type="checkbox"
+                          checked={useGstInvoice}
+                          onChange={(e) => setUseGstInvoice(e.target.checked)}
+                          className="h-3.5 w-3.5 accent-kart-blue"
+                        />
+                        <span>Use GST Invoice for Business Claim</span>
+                      </label>
+                      {useGstInvoice && (
+                        <input
+                          type="text"
+                          maxLength={15}
+                          value={buyerGstin}
+                          onChange={(e) => setBuyerGstin(e.target.value.toUpperCase())}
+                          placeholder="15-character GSTIN (e.g. 29AAACR5055K1Z8)"
+                          className="w-full rounded-sm border border-gray-300 bg-white px-3 py-1.5 font-mono text-xs uppercase"
+                        />
+                      )}
+
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <input
+                          type="text"
+                          value={couponCode}
+                          onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
+                          placeholder="Promo coupon (KART10 / FESTIVE500)"
+                          className="flex-1 rounded-sm border border-gray-300 bg-white px-3 py-1.5 font-mono text-xs uppercase"
+                        />
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (!cart || !couponCode.trim()) return;
+                            const v = await validateCouponApi(
+                              couponCode,
+                              cart.summary.totalMrpPaise - cart.summary.totalDiscountPaise
+                            );
+                            setCouponMsg(v.message);
+                            if (v.valid) {
+                              setCouponDiscountPaise(v.discountPaise);
+                              setSelectedCouponDraft(v.code);
+                            } else {
+                              setCouponDiscountPaise(0);
+                            }
+                          }}
+                          className="rounded-sm bg-kart-blue px-3 py-1.5 text-xs font-bold uppercase text-white"
+                        >
+                          Apply
+                        </button>
+                      </div>
+                      {couponMsg && (
+                        <p
+                          className={`font-semibold ${
+                            couponDiscountPaise > 0 ? "text-kart-green" : "text-red-600"
+                          }`}
+                        >
+                          {couponMsg}
+                        </p>
+                      )}
+                    </div>
+
                     <div className="flex items-center justify-between pt-3">
                       <span className="text-[11px] text-gray-400">
                         Idempotency-Key: <code>{idempotencyKeyRef.current.slice(0, 13)}...</code>
@@ -489,7 +575,16 @@ export default function CheckoutPage() {
                           ? "Locking Stock..."
                           : paymentMethod === "COD"
                             ? "Confirm Order"
-                            : `Pay ${cart ? formatPaiseToInr(cart.summary.totalPayablePaise) : ""}`}
+                            : `Pay ${
+                                cart
+                                  ? formatPaiseToInr(
+                                      Math.max(
+                                        0,
+                                        cart.summary.totalPayablePaise - couponDiscountPaise
+                                      )
+                                    )
+                                  : ""
+                              }`}
                       </button>
                     </div>
                   </div>
@@ -515,6 +610,12 @@ export default function CheckoutPage() {
                         − {formatPaiseToInr(cart.summary.totalDiscountPaise)}
                       </span>
                     </div>
+                    {couponDiscountPaise > 0 && (
+                      <div className="flex justify-between font-semibold text-kart-green">
+                        <span>Coupon ({couponCode})</span>
+                        <span>− {formatPaiseToInr(couponDiscountPaise)}</span>
+                      </div>
+                    )}
                     <div className="flex justify-between">
                       <span>Delivery Charges</span>
                       <span className="text-kart-green">
@@ -525,7 +626,11 @@ export default function CheckoutPage() {
                     </div>
                     <div className="flex justify-between border-y border-dashed border-gray-300 py-3.5 text-base font-bold text-gray-900">
                       <span>Total Payable</span>
-                      <span>{formatPaiseToInr(cart.summary.totalPayablePaise)}</span>
+                      <span>
+                        {formatPaiseToInr(
+                          Math.max(0, cart.summary.totalPayablePaise - couponDiscountPaise)
+                        )}
+                      </span>
                     </div>
                   </div>
                   <div className="flex items-center gap-2 border-t border-gray-100 px-5 py-3 text-xs text-gray-500">

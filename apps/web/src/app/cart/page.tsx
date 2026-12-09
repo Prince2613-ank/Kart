@@ -1,7 +1,7 @@
 "use client";
 
-import type { CartResponse } from "@kart/shared";
-import { Minus, Plus, ShieldCheck, ShoppingBag } from "lucide-react";
+import type { CartResponse, CouponDto } from "@kart/shared";
+import { Heart, Minus, Plus, ShieldCheck, ShoppingBag, Tag, Truck } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
@@ -15,8 +15,16 @@ import {
   setGuestCart,
   updateCartItemApi,
 } from "@/lib/cartClient";
+import {
+  fetchCouponsApi,
+  getSelectedCouponDraft,
+  setSelectedCouponDraft,
+  toggleWishlistApi,
+  validateCouponApi,
+} from "@/lib/commerceClient";
 import { formatPaiseToInr } from "@/lib/formatPrice";
 import { setCartCount } from "@/store/slices/cartSlice";
+import { setWishlistIds } from "@/store/slices/wishlistSlice";
 import type { RootState } from "@/store/store";
 
 export default function CartPage() {
@@ -26,16 +34,36 @@ export default function CartPage() {
   const [cart, setCart] = useState<CartResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [coupons, setCoupons] = useState<CouponDto[]>([]);
+  const [couponInput, setCouponInput] = useState("");
+  const [appliedCoupon, setAppliedCoupon] = useState<{
+    code: string;
+    discountPaise: number;
+  } | null>(null);
+  const [couponFeedback, setCouponFeedback] = useState<string | null>(null);
 
   const loadCart = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const nextCart = accessToken
-        ? await fetchCart(accessToken)
-        : await previewGuestCart(getGuestCart());
+      const [nextCart, availableCoupons] = await Promise.all([
+        accessToken ? fetchCart(accessToken) : previewGuestCart(getGuestCart()),
+        fetchCouponsApi().catch(() => [] as CouponDto[]),
+      ]);
       setCart(nextCart);
+      setCoupons(availableCoupons);
       dispatch(setCartCount(nextCart.summary.itemCount));
+
+      const draft = getSelectedCouponDraft();
+      const sellingSubtotal = nextCart.summary.totalMrpPaise - nextCart.summary.totalDiscountPaise;
+      if (draft && sellingSubtotal > 0) {
+        setCouponInput(draft);
+        const validation = await validateCouponApi(draft, sellingSubtotal).catch(() => null);
+        if (validation?.valid) {
+          setAppliedCoupon({ code: validation.code, discountPaise: validation.discountPaise });
+          setCouponFeedback(validation.message);
+        }
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load cart");
     } finally {
@@ -95,6 +123,53 @@ export default function CartPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not update item");
     }
+  }
+
+  async function handleMoveToWishlist(itemId: string, variantId: string) {
+    if (!accessToken) return;
+    setError(null);
+    try {
+      const wishRes = await toggleWishlistApi(accessToken, variantId);
+      if (!wishRes.wishlisted) {
+        const reToggled = await toggleWishlistApi(accessToken, variantId);
+        dispatch(setWishlistIds(reToggled.variantIds));
+      } else {
+        dispatch(setWishlistIds(wishRes.variantIds));
+      }
+      const updated = await removeCartItemApi(accessToken, itemId);
+      setCart(updated);
+      dispatch(setCartCount(updated.summary.itemCount));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not move to wishlist");
+    }
+  }
+
+  async function handleApplyCoupon(codeToApply?: string) {
+    if (!cart) return;
+    const cleanCode = (codeToApply ?? couponInput).trim().toUpperCase();
+    if (!cleanCode) return;
+    setCouponInput(cleanCode);
+    try {
+      const sellingSubtotal = cart.summary.totalMrpPaise - cart.summary.totalDiscountPaise;
+      const res = await validateCouponApi(cleanCode, sellingSubtotal);
+      setCouponFeedback(res.message);
+      if (res.valid) {
+        setAppliedCoupon({ code: res.code, discountPaise: res.discountPaise });
+        setSelectedCouponDraft(res.code);
+      } else {
+        setAppliedCoupon(null);
+        setSelectedCouponDraft(null);
+      }
+    } catch (err) {
+      setCouponFeedback(err instanceof Error ? err.message : "Could not validate coupon");
+    }
+  }
+
+  function handleClearCoupon() {
+    setAppliedCoupon(null);
+    setCouponInput("");
+    setCouponFeedback(null);
+    setSelectedCouponDraft(null);
   }
 
   return (
@@ -207,13 +282,22 @@ export default function CartPage() {
                             </div>
 
                             {accessToken && (
-                              <button
-                                type="button"
-                                onClick={() => void handleSaveToggle(item.id, true)}
-                                className="text-xs font-bold uppercase text-gray-800 hover:text-kart-blue"
-                              >
-                                Save for later
-                              </button>
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleSaveToggle(item.id, true)}
+                                  className="text-xs font-bold uppercase text-gray-800 hover:text-kart-blue"
+                                >
+                                  Save for later
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleMoveToWishlist(item.id, item.variantId)}
+                                  className="inline-flex items-center gap-1 text-xs font-bold uppercase text-gray-800 hover:text-red-600"
+                                >
+                                  <Heart className="h-3 w-3" /> Wishlist
+                                </button>
+                              </>
                             )}
 
                             <button
@@ -305,6 +389,12 @@ export default function CartPage() {
                       − {formatPaiseToInr(cart.summary.totalDiscountPaise)}
                     </span>
                   </div>
+                  {appliedCoupon && (
+                    <div className="flex justify-between font-semibold text-kart-green">
+                      <span>Coupon ({appliedCoupon.code})</span>
+                      <span>− {formatPaiseToInr(appliedCoupon.discountPaise)}</span>
+                    </div>
+                  )}
                   <div className="flex justify-between">
                     <span>Delivery Charges</span>
                     <span className="text-kart-green">
@@ -314,14 +404,93 @@ export default function CartPage() {
                     </span>
                   </div>
 
-                  <div className="flex justify-between border-y border-dashed border-gray-300 py-3.5 text-base font-bold text-gray-900">
-                    <span>Total Amount</span>
-                    <span>{formatPaiseToInr(cart.summary.totalPayablePaise)}</span>
+                  {/* Free Delivery Meter */}
+                  <div className="rounded-sm bg-blue-50/70 p-2.5 text-[11px] text-gray-700">
+                    <div className="flex items-center gap-1.5 font-semibold text-kart-blue">
+                      <Truck className="h-3.5 w-3.5" />
+                      {cart.summary.deliveryFeePaise === 0
+                        ? "Free Express Delivery unlocked!"
+                        : `Add ${formatPaiseToInr(49900 - (cart.summary.totalMrpPaise - cart.summary.totalDiscountPaise))} more for FREE delivery`}
+                    </div>
                   </div>
 
-                  {cart.summary.totalSavingsPaise > 0 && (
+                  {/* Coupon Box */}
+                  <div className="border-t border-gray-100 pt-3">
+                    <label className="mb-1.5 flex items-center gap-1 text-xs font-bold text-gray-700">
+                      <Tag className="h-3.5 w-3.5 text-kart-green" />
+                      Apply Promo Coupon
+                    </label>
+                    <div className="flex gap-1.5">
+                      <input
+                        type="text"
+                        value={couponInput}
+                        onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                        placeholder="Enter code (e.g. KART10)"
+                        className="flex-1 rounded-sm border border-gray-300 px-2.5 py-1.5 text-xs font-mono uppercase"
+                      />
+                      {appliedCoupon ? (
+                        <button
+                          type="button"
+                          onClick={handleClearCoupon}
+                          className="rounded-sm border border-gray-300 px-3 py-1.5 text-xs font-bold text-red-600"
+                        >
+                          Remove
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => void handleApplyCoupon()}
+                          className="rounded-sm bg-kart-blue px-3 py-1.5 text-xs font-bold uppercase text-white"
+                        >
+                          Apply
+                        </button>
+                      )}
+                    </div>
+                    {couponFeedback && (
+                      <p
+                        className={`mt-1 text-[11px] font-semibold ${
+                          appliedCoupon ? "text-kart-green" : "text-red-600"
+                        }`}
+                      >
+                        {couponFeedback}
+                      </p>
+                    )}
+                    {coupons.length > 0 && !appliedCoupon && (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {coupons.map((c) => (
+                          <button
+                            key={c.code}
+                            type="button"
+                            onClick={() => void handleApplyCoupon(c.code)}
+                            title={c.description}
+                            className="rounded-sm border border-dashed border-green-500 bg-green-50 px-2 py-0.5 text-[10px] font-bold text-kart-green hover:bg-green-100"
+                          >
+                            {c.code}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex justify-between border-y border-dashed border-gray-300 py-3.5 text-base font-bold text-gray-900">
+                    <span>Total Amount</span>
+                    <span>
+                      {formatPaiseToInr(
+                        Math.max(
+                          0,
+                          cart.summary.totalPayablePaise - (appliedCoupon?.discountPaise ?? 0)
+                        )
+                      )}
+                    </span>
+                  </div>
+
+                  {(cart.summary.totalSavingsPaise > 0 || appliedCoupon) && (
                     <p className="text-xs font-bold text-kart-green">
-                      You will save {formatPaiseToInr(cart.summary.totalSavingsPaise)} on this order
+                      You will save{" "}
+                      {formatPaiseToInr(
+                        cart.summary.totalSavingsPaise + (appliedCoupon?.discountPaise ?? 0)
+                      )}{" "}
+                      on this order
                     </p>
                   )}
                 </div>

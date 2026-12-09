@@ -21,6 +21,11 @@ export const SearchQuerySchema = z.object({
     .union([z.boolean(), z.enum(["true", "false"])])
     .optional()
     .transform((v) => v === true || v === "true"),
+  inStock: z
+    .union([z.boolean(), z.enum(["true", "false"])])
+    .optional()
+    .transform((v) => v === true || v === "true"),
+  minDiscount: z.coerce.number().int().min(0).max(90).optional(),
   sort: SearchSortSchema.optional().default("relevance"),
   page: z.coerce.number().int().min(1).max(100).optional().default(1),
   limit: z.coerce.number().int().min(1).max(48).optional().default(16),

@@ -41,6 +41,17 @@ export type PaymentMethod = z.infer<typeof PaymentMethodSchema>;
 export const CheckoutRequestSchema = z.object({
   addressId: z.string().uuid(),
   paymentMethod: PaymentMethodSchema,
+  couponCode: z.string().trim().max(40).optional(),
+  buyerGstin: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(
+      /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/,
+      "Enter a valid 15-char GSTIN"
+    )
+    .optional()
+    .or(z.literal("")),
 });
 export type CheckoutRequest = z.infer<typeof CheckoutRequestSchema>;
 

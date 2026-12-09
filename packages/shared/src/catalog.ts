@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ProductCardSummarySchema } from "./widgets.js";
 
 export const VariantSellerSchema = z.object({
   id: z.string().uuid(),
@@ -29,10 +30,23 @@ export const ProductReviewSchema = z.object({
   title: z.string(),
   comment: z.string(),
   isVerifiedPurchase: z.boolean(),
+  helpfulCount: z.number().int().nonnegative().default(0),
   authorName: z.string(),
   createdAt: z.string(),
 });
 export type ProductReview = z.infer<typeof ProductReviewSchema>;
+
+export const ProductQuestionSchema = z.object({
+  id: z.string().uuid(),
+  question: z.string(),
+  answer: z.string().nullable(),
+  answeredByName: z.string().nullable(),
+  helpfulCount: z.number().int().nonnegative().default(0),
+  authorName: z.string(),
+  createdAt: z.string(),
+  answeredAt: z.string().nullable(),
+});
+export type ProductQuestion = z.infer<typeof ProductQuestionSchema>;
 
 export const ProductDetailResponseSchema = z.object({
   product: z.object({
@@ -61,6 +75,8 @@ export const ProductDetailResponseSchema = z.object({
     })
   ),
   reviews: z.array(ProductReviewSchema),
+  questions: z.array(ProductQuestionSchema).default([]),
+  similarProducts: z.array(ProductCardSummarySchema).default([]),
 });
 export type ProductDetailResponse = z.infer<typeof ProductDetailResponseSchema>;
 

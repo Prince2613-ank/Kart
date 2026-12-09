@@ -2,6 +2,7 @@ import type { ProductCardSummary } from "@kart/shared";
 import { ShieldCheck, Star } from "lucide-react";
 import Link from "next/link";
 import { formatPaiseToInr } from "@/lib/formatPrice";
+import { ProductTileActions } from "./ProductTileActions";
 
 export function ProductTile({ product }: { product: ProductCardSummary }) {
   return (
@@ -10,7 +11,12 @@ export function ProductTile({ product }: { product: ProductCardSummary }) {
       className="group flex flex-col justify-between rounded-sm border border-gray-200 bg-white p-3 transition hover:shadow-md"
     >
       <div>
-        <div className="relative flex h-40 w-full items-center justify-center overflow-hidden rounded-sm bg-gray-50 p-2">
+        <div className="relative flex h-40 w-full items-center justify-center overflow-hidden rounded-sm bg-white p-2">
+          <ProductTileActions
+            variantId={product.variantId}
+            title={product.title}
+            imageUrl={product.imageUrl}
+          />
           <img
             src={product.imageUrl}
             alt={product.title}

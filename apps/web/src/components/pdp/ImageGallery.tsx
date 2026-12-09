@@ -1,11 +1,13 @@
 "use client";
 
-import { ShoppingCart, Zap } from "lucide-react";
+import { Heart, Scale, Share2, ShoppingCart, Zap } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { addToCartApi, addToGuestCart } from "@/lib/cartClient";
+import { getCompareItems, toggleCompareItem, toggleWishlistApi } from "@/lib/commerceClient";
 import { setCartCount } from "@/store/slices/cartSlice";
+import { setWishlistIds } from "@/store/slices/wishlistSlice";
 import type { RootState } from "@/store/store";
 
 interface ImageGalleryProps {
@@ -19,12 +21,22 @@ export function ImageGallery({ title, images, variantId, inStock }: ImageGallery
   const router = useRouter();
   const dispatch = useDispatch();
   const accessToken = useSelector((state: RootState) => state.auth.accessToken);
+  const wishlistIds = useSelector((state: RootState) => state.wishlist.variantIds);
+  const wishlisted = wishlistIds.includes(variantId);
 
   const [selectedIdx, setSelectedIdx] = useState(0);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [inCompare, setInCompare] = useState(false);
 
   const activeImage = images[selectedIdx] ?? images[0] ?? "";
+
+  useEffect(() => {
+    const sync = () => setInCompare(getCompareItems().some((x) => x.variantId === variantId));
+    sync();
+    window.addEventListener("kart-compare-updated", sync);
+    return () => window.removeEventListener("kart-compare-updated", sync);
+  }, [variantId]);
 
   async function handleAdd(goToCartAfter: boolean) {
     if (!inStock) return;
@@ -52,6 +64,32 @@ export function ImageGallery({ title, images, variantId, inStock }: ImageGallery
     }
   }
 
+  async function handleToggleWishlist() {
+    if (!accessToken) {
+      setFeedback("Login to save to Wishlist");
+      return;
+    }
+    try {
+      const res = await toggleWishlistApi(accessToken, variantId);
+      dispatch(setWishlistIds(res.variantIds));
+      setFeedback(res.wishlisted ? "Saved to Wishlist" : "Removed from Wishlist");
+    } catch {
+      setFeedback("Unable to update Wishlist");
+    }
+  }
+
+  function handleShare() {
+    if (typeof navigator !== "undefined" && navigator.clipboard) {
+      void navigator.clipboard.writeText(window.location.href);
+      setFeedback("Product link copied to clipboard");
+    }
+  }
+
+  function handleToggleCompare() {
+    const updated = toggleCompareItem({ variantId, title, imageUrl: activeImage });
+    setInCompare(updated.some((x) => x.variantId === variantId));
+  }
+
   return (
     <div className="md:sticky md:top-16">
       <div className="flex flex-col-reverse gap-3 rounded-sm border border-gray-200 bg-white p-4 sm:flex-row">
@@ -72,8 +110,44 @@ export function ImageGallery({ title, images, variantId, inStock }: ImageGallery
           ))}
         </div>
 
-        {/* Main Image + Hover Zoom */}
-        <div className="group relative flex h-80 flex-1 items-center justify-center overflow-hidden bg-gray-50 p-4 sm:h-96">
+        {/* Main Image + Hover Zoom + Corner Actions */}
+        <div className="group relative flex h-80 flex-1 items-center justify-center overflow-hidden bg-white p-4 sm:h-96">
+          <div className="absolute right-2 top-2 z-10 flex flex-col gap-2">
+            <button
+              type="button"
+              onClick={() => void handleToggleWishlist()}
+              title={wishlisted ? "Wishlisted" : "Add to Wishlist"}
+              aria-label="Wishlist"
+              className="rounded-full border border-gray-200 bg-white p-2 shadow-xs hover:scale-105"
+            >
+              <Heart
+                className={`h-4 w-4 ${wishlisted ? "fill-red-500 text-red-500" : "text-gray-400"}`}
+              />
+            </button>
+            <button
+              type="button"
+              onClick={handleShare}
+              title="Copy product link"
+              aria-label="Share"
+              className="rounded-full border border-gray-200 bg-white p-2 text-gray-500 shadow-xs hover:text-kart-blue"
+            >
+              <Share2 className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={handleToggleCompare}
+              title={inCompare ? "Remove from Compare" : "Add to Compare"}
+              aria-label="Compare"
+              className={`rounded-full border p-2 shadow-xs ${
+                inCompare
+                  ? "border-kart-blue bg-kart-blue text-white"
+                  : "border-gray-200 bg-white text-gray-500 hover:text-kart-blue"
+              }`}
+            >
+              <Scale className="h-4 w-4" />
+            </button>
+          </div>
+
           <img
             src={activeImage}
             alt={title}

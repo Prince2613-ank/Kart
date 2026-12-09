@@ -15,6 +15,7 @@ import { authRoutes } from "./modules/auth/auth.routes.js";
 import { cartRoutes } from "./modules/cart/cart.routes.js";
 import { catalogRoutes } from "./modules/catalog/catalog.routes.js";
 import { checkoutRoutes } from "./modules/checkout/checkout.routes.js";
+import { commerceRoutes } from "./modules/commerce/commerce.routes.js";
 import { healthRoutes } from "./modules/health/health.routes.js";
 import { ordersRoutes } from "./modules/orders/orders.routes.js";
 import { pagesRoutes } from "./modules/pages/pages.routes.js";
@@ -67,6 +68,7 @@ export async function buildServer() {
   await app.register(paymentsRoutes);
   await app.register(ordersRoutes);
   await app.register(sellerRoutes);
+  await app.register(commerceRoutes);
 
   app.addHook("onClose", async () => {
     await Promise.allSettled([closeQueue(), closeAllClients()]);

@@ -85,6 +85,7 @@ export * from "./catalog.js";
 export * from "./cart.js";
 export * from "./checkout.js";
 export * from "./seller.js";
+export * from "./commerce.js";
 
 export type KartJobPayload =
   | { type: "SEND_OTP_EMAIL"; email: string; otp: string }

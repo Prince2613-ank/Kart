@@ -4,8 +4,10 @@ import { useEffect, useRef } from "react";
 import { Provider } from "react-redux";
 import { refreshSession } from "@/lib/authClient";
 import { clearGuestCart, fetchCart, getGuestCart, mergeGuestCartApi } from "@/lib/cartClient";
+import { fetchWishlistApi } from "@/lib/commerceClient";
 import { markAuthHydrated, setSession } from "./slices/authSlice";
 import { setCartCount } from "./slices/cartSlice";
+import { setWishlistIds } from "./slices/wishlistSlice";
 import { type AppStore, makeStore } from "./store";
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
@@ -23,12 +25,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         if (res) {
           store.dispatch(setSession(res));
           const guestItems = getGuestCart();
-          const cart =
+          const [cart, wishlist] = await Promise.all([
             guestItems.length > 0
-              ? await mergeGuestCartApi(res.accessToken, guestItems)
-              : await fetchCart(res.accessToken);
+              ? mergeGuestCartApi(res.accessToken, guestItems)
+              : fetchCart(res.accessToken),
+            fetchWishlistApi(res.accessToken).catch(() => ({ items: [], variantIds: [] })),
+          ]);
           if (guestItems.length > 0) clearGuestCart();
           store.dispatch(setCartCount(cart.summary.itemCount));
+          store.dispatch(setWishlistIds(wishlist.variantIds));
         } else {
           store.dispatch(markAuthHydrated());
           const guestItems = getGuestCart();

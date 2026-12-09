@@ -13,6 +13,7 @@ import {
   fetchOrderDetail,
   type OrderDetailDto,
 } from "@/lib/checkoutClient";
+import { requestOrderReturnApi } from "@/lib/commerceClient";
 import { formatPaiseToInr } from "@/lib/formatPrice";
 import type { RootState } from "@/store/store";
 
@@ -34,6 +35,8 @@ export default function OrderDetailPage() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [returnOpen, setReturnOpen] = useState(false);
+  const [returnReason, setReturnReason] = useState("");
 
   const loadOrder = useCallback(async () => {
     if (!accessToken) return;
@@ -103,6 +106,29 @@ export default function OrderDetailPage() {
     }
   }
 
+  async function handleRequestReturn(e: React.FormEvent) {
+    e.preventDefault();
+    if (!accessToken || !data) return;
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const updated = (await requestOrderReturnApi(
+        accessToken,
+        data.order.id,
+        returnReason
+      )) as OrderDetailDto;
+      setData(updated);
+      setReturnOpen(false);
+      setReturnReason("");
+      setMessage("Return request submitted. Seller will review and issue refund.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to submit return request");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const activeStepIdx = data ? TRACKING_STEPS.findIndex((s) => s.key === data.order.status) : -1;
 
   return (
@@ -135,6 +161,38 @@ export default function OrderDetailPage() {
             {/* Header Summary */}
             <div className="flex flex-wrap items-center justify-between gap-4 rounded-sm border border-gray-200 bg-white p-6 shadow-sm">
               <div className="flex items-center gap-3">
+                {data.order.status === "RETURN_REQUESTED" || data.order.status === "REFUNDED" ? (
+                  <div className="mb-3 rounded-sm bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900">
+                    {data.order.status === "REFUNDED"
+                      ? "Return approved and refund processed."
+                      : "Return requested — awaiting seller verification and refund."}
+                  </div>
+                ) : null}
+
+                {returnOpen && data.order.status === "DELIVERED" && (
+                  <form
+                    onSubmit={(e) => void handleRequestReturn(e)}
+                    className="mb-4 space-y-2 rounded-sm border border-amber-200 bg-amber-50/40 p-3 text-xs"
+                  >
+                    <label className="block font-bold text-gray-800">Reason for Return</label>
+                    <input
+                      required
+                      minLength={5}
+                      value={returnReason}
+                      onChange={(e) => setReturnReason(e.target.value)}
+                      placeholder="e.g. Damaged packaging or wrong color received"
+                      className="w-full rounded-sm border border-gray-300 bg-white px-3 py-1.5"
+                    />
+                    <button
+                      type="submit"
+                      disabled={busy}
+                      className="rounded-sm bg-kart-orange px-4 py-1.5 font-bold uppercase text-white"
+                    >
+                      Submit Return Request
+                    </button>
+                  </form>
+                )}
+
                 {data.order.status === "CANCELLED" ? (
                   <XCircle className="h-8 w-8 text-red-600" />
                 ) : data.order.status === "DELIVERED" || data.order.status === "CONFIRMED" ? (
@@ -164,6 +222,17 @@ export default function OrderDetailPage() {
                   >
                     <FileDown className="h-4 w-4" />
                     {data.order.invoiceReady ? "Download Invoice (PDF)" : "Check Invoice"}
+                  </button>
+                )}
+
+                {data.order.status === "DELIVERED" && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setReturnOpen((v) => !v)}
+                    className="rounded-sm border border-amber-400 px-4 py-2 text-xs font-bold uppercase text-amber-800 hover:bg-amber-50 disabled:opacity-60"
+                  >
+                    Return / Replace
                   </button>
                 )}
 
@@ -200,6 +269,38 @@ export default function OrderDetailPage() {
                   ← All Orders
                 </Link>
               </div>
+
+              {data.order.status === "RETURN_REQUESTED" || data.order.status === "REFUNDED" ? (
+                <div className="mb-3 rounded-sm bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900">
+                  {data.order.status === "REFUNDED"
+                    ? "Return approved and refund processed."
+                    : "Return requested — awaiting seller verification and refund."}
+                </div>
+              ) : null}
+
+              {returnOpen && data.order.status === "DELIVERED" && (
+                <form
+                  onSubmit={(e) => void handleRequestReturn(e)}
+                  className="mb-4 space-y-2 rounded-sm border border-amber-200 bg-amber-50/40 p-3 text-xs"
+                >
+                  <label className="block font-bold text-gray-800">Reason for Return</label>
+                  <input
+                    required
+                    minLength={5}
+                    value={returnReason}
+                    onChange={(e) => setReturnReason(e.target.value)}
+                    placeholder="e.g. Damaged packaging or wrong color received"
+                    className="w-full rounded-sm border border-gray-300 bg-white px-3 py-1.5"
+                  />
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="rounded-sm bg-kart-orange px-4 py-1.5 font-bold uppercase text-white"
+                  >
+                    Submit Return Request
+                  </button>
+                </form>
+              )}
 
               {data.order.status === "CANCELLED" ? (
                 <div className="rounded-sm bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">

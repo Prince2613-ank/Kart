@@ -6,6 +6,7 @@ import type {
   CreateSellerProductRequest,
   PresignUploadRequest,
   PresignUploadResponse,
+  ProcessReturnRequest,
   SellerDashboardResponse,
   UpdateSellerVariantRequest,
   UserRole,
@@ -284,5 +285,40 @@ export const sellerService = {
       orderItemId,
       input.nextStatus
     );
+  },
+
+  async processReturn(
+    userId: string,
+    role: UserRole,
+    orderItemId: string,
+    input: ProcessReturnRequest
+  ) {
+    const seller = await resolveSellerForUser(userId, role);
+    const existingItem = await sellerRepository.findOrderItemById(orderItemId);
+
+    if (!existingItem) {
+      throw AppError.notFound("Order item not found");
+    }
+    if (existingItem.sellerId !== seller.id) {
+      throw AppError.forbidden("You do not have permission to process another seller's return");
+    }
+    if (existingItem.status !== "RETURN_REQUESTED") {
+      throw AppError.conflict(`Order item is in '${existingItem.status}', not RETURN_REQUESTED`);
+    }
+
+    const res = await sellerRepository.processReturnForSeller(
+      seller.id,
+      orderItemId,
+      input.action === "APPROVE"
+    );
+
+    if (input.action === "APPROVE" && res) {
+      await kartQueue.add("sync-search-variant", {
+        type: "SYNC_SEARCH_VARIANT",
+        variantId: res.variantId,
+      });
+    }
+
+    return res;
   },
 };
