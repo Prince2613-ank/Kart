@@ -1,9 +1,7 @@
 import crypto from "node:crypto";
 import { eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
-import { SignJWT } from "jose";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { env } from "../../config/env.js";
 import { db } from "../../db/client.js";
 import {
   inventory,
@@ -14,16 +12,10 @@ import {
   users,
 } from "../../db/schema/index.js";
 import { buildServer } from "../../server.js";
-
-const accessKey = new TextEncoder().encode(env.JWT_ACCESS_SECRET);
+import { signAccessJwt } from "../auth/jwks.js";
 
 async function signJwt(userId: string, email: string, role: "CUSTOMER" | "SELLER") {
-  return new SignJWT({ email, role })
-    .setProtectedHeader({ alg: "HS256" })
-    .setSubject(userId)
-    .setIssuedAt()
-    .setExpirationTime("15m")
-    .sign(accessKey);
+  return signAccessJwt({ email, role }, userId, crypto.randomUUID(), "15m");
 }
 
 describe("wishlist and returns/refunds flow integration", () => {

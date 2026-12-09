@@ -1,18 +1,25 @@
 "use client";
 
-import type { SellerDashboardResponse } from "@kart/shared";
+import type {
+  CreateOAuthClientResponse,
+  OAuthClientDto,
+  OAuthScope,
+  SellerDashboardResponse,
+} from "@kart/shared";
 import {
   AlertTriangle,
   ArrowRight,
   Boxes,
   ClipboardCheck,
   IndianRupee,
+  KeyRound,
   Package,
 } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useSelector } from "react-redux";
 import { SellerShell } from "@/components/seller/SellerShell";
+import { createOAuthClientApi, fetchOAuthClients, revokeOAuthClientApi } from "@/lib/authClient";
 import { formatPaiseToInr } from "@/lib/formatPrice";
 import { fetchSellerDashboard, updateSellerVariant } from "@/lib/sellerClient";
 import type { RootState } from "@/store/store";
@@ -23,12 +30,24 @@ export default function SellerOverviewPage() {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [oauthClients, setOauthClients] = useState<OAuthClientDto[]>([]);
+  const [clientName, setClientName] = useState("Warehouse ERP Integration");
+  const [selectedScopes, setSelectedScopes] = useState<OAuthScope[]>([
+    "orders:read",
+    "orders:fulfill",
+    "catalog:write",
+  ]);
+  const [newCreds, setNewCreds] = useState<CreateOAuthClientResponse | null>(null);
 
   const loadDashboard = useCallback(async () => {
     if (!accessToken) return;
     try {
-      const res = await fetchSellerDashboard(accessToken);
+      const [res, clients] = await Promise.all([
+        fetchSellerDashboard(accessToken),
+        fetchOAuthClients(accessToken),
+      ]);
       setData(res);
+      setOauthClients(clients);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load seller overview");
@@ -53,6 +72,35 @@ export default function SellerOverviewPage() {
       setError(err instanceof Error ? err.message : "Quick restock failed");
     } finally {
       setBusyId(null);
+    }
+  }
+
+  function toggleScope(scope: OAuthScope) {
+    setSelectedScopes((prev) =>
+      prev.includes(scope) ? prev.filter((s) => s !== scope) : [...prev, scope]
+    );
+  }
+
+  async function handleCreateOAuthClient(e: React.FormEvent) {
+    e.preventDefault();
+    if (!accessToken || selectedScopes.length === 0) return;
+    setError(null);
+    try {
+      const created = await createOAuthClientApi(accessToken, clientName, selectedScopes);
+      setNewCreds(created);
+      await loadDashboard();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to create OAuth client");
+    }
+  }
+
+  async function handleRevokeOAuthClient(id: string) {
+    if (!accessToken) return;
+    try {
+      await revokeOAuthClientApi(accessToken, id);
+      await loadDashboard();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to revoke OAuth client");
     }
   }
 
@@ -215,6 +263,92 @@ export default function SellerOverviewPage() {
                   <ArrowRight className="h-4 w-4 text-gray-400" />
                 </Link>
               </div>
+            </div>
+          </div>
+
+          {/* Seller Developer OAuth 2.0 Client Credentials */}
+          <div className="mt-4 rounded-sm border border-gray-200 bg-white p-5 shadow-xs">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h3 className="flex items-center gap-2 text-sm font-bold text-gray-900">
+                <KeyRound className="h-4 w-4 text-kart-blue" />
+                Marketplace OAuth 2.0 API Credentials (<code>client_credentials</code>)
+              </h3>
+              <span className="text-[11px] text-gray-500">
+                Exchange via <code>POST /api/v1/oauth/token</code> for scoped RS256 access tokens
+              </span>
+            </div>
+
+            {newCreds && (
+              <div className="mb-4 rounded-sm border border-green-300 bg-green-50 p-3 text-xs">
+                <p className="font-bold text-green-900">
+                  Save your Client Secret now (shown only once):
+                </p>
+                <p className="mt-1 font-mono text-[11px] text-green-900">
+                  client_id: <strong>{newCreds.clientId}</strong> • client_secret:{" "}
+                  <strong>{newCreds.clientSecret}</strong>
+                </p>
+              </div>
+            )}
+
+            <form
+              onSubmit={(e) => void handleCreateOAuthClient(e)}
+              className="mb-4 flex flex-wrap items-center gap-3 rounded-sm border border-gray-200 bg-gray-50 p-3 text-xs"
+            >
+              <input
+                required
+                value={clientName}
+                onChange={(e) => setClientName(e.target.value)}
+                placeholder="Integration name"
+                className="min-w-[200px] flex-1 rounded-sm border border-gray-300 bg-white px-2.5 py-1.5"
+              />
+              {(["catalog:write", "orders:read", "orders:fulfill"] as OAuthScope[]).map((scope) => (
+                <label key={scope} className="flex items-center gap-1 font-medium text-gray-700">
+                  <input
+                    type="checkbox"
+                    checked={selectedScopes.includes(scope)}
+                    onChange={() => toggleScope(scope)}
+                  />
+                  <code>{scope}</code>
+                </label>
+              ))}
+              <button
+                type="submit"
+                className="rounded-sm bg-kart-blue px-3.5 py-1.5 font-bold text-white hover:bg-blue-700"
+              >
+                + Generate Keypair
+              </button>
+            </form>
+
+            <div className="space-y-2">
+              {oauthClients.map((client) => (
+                <div
+                  key={client.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-gray-200 px-3 py-2 text-xs"
+                >
+                  <div>
+                    <p className="font-semibold text-gray-900">
+                      {client.name}{" "}
+                      {!client.isActive && (
+                        <span className="rounded-sm bg-red-100 px-1.5 py-0.5 text-[10px] font-bold text-red-700">
+                          REVOKED
+                        </span>
+                      )}
+                    </p>
+                    <p className="font-mono text-[11px] text-gray-500">
+                      {client.clientId} • scopes: {client.scopes.join(", ")}
+                    </p>
+                  </div>
+                  {client.isActive && (
+                    <button
+                      type="button"
+                      onClick={() => void handleRevokeOAuthClient(client.id)}
+                      className="text-[11px] font-bold text-red-600 hover:underline"
+                    >
+                      Revoke Secret
+                    </button>
+                  )}
+                </div>
+              ))}
             </div>
           </div>
         </>

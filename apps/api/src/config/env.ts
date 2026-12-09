@@ -18,6 +18,9 @@ const EnvSchema = z.object({
   OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: z.string().default("http://localhost:4318/v1/traces"),
   JWT_ACCESS_SECRET: z.string().min(16).default("kart_dev_access_secret_change_in_prod_32chars"),
   JWT_REFRESH_SECRET: z.string().min(16).default("kart_dev_refresh_secret_change_in_prod_32chars"),
+  GATEWAY_HMAC_SECRET: z.string().min(16).default("kart_dev_gateway_hmac_secret_32chars"),
+  AUTH_RP_ID: z.string().default("localhost"),
+  AUTH_ORIGINS: z.string().default("http://localhost:3000,http://localhost:8088"),
   COOKIE_SECRET: z.string().min(16).default("kart_dev_cookie_secret_change_in_prod_32chars"),
   PAYMENT_WEBHOOK_SECRET: z
     .string()

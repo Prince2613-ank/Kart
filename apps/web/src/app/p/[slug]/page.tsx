@@ -15,7 +15,8 @@ import { ProductTile } from "@/components/widgets/ProductTile";
 import { RecentlyViewedStrip } from "@/components/widgets/RecentlyViewedStrip";
 import { formatPaiseToInr } from "@/lib/formatPrice";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4001";
+const API_URL =
+  process.env.INTERNAL_API_URL ?? process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4001";
 
 async function fetchProductDetail(slug: string): Promise<ProductDetailResponse | null> {
   try {

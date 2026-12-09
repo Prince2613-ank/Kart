@@ -65,7 +65,7 @@ export function StorefrontHeader() {
   }
 
   async function handleLogout() {
-    await logoutSession();
+    await logoutSession(accessToken ?? undefined);
     dispatch(clearSession());
     dispatch(clearWishlist());
     const guestItems = getGuestCart();
