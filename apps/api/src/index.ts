@@ -1,4 +1,5 @@
 import { env } from "./config/env.js";
+import { runDatabaseMigrations } from "./db/migrate.js";
 import { buildServer } from "./server.js";
 
 const app = await buildServer();
@@ -13,6 +14,8 @@ process.on("SIGINT", () => void shutdown("SIGINT"));
 process.on("SIGTERM", () => void shutdown("SIGTERM"));
 
 try {
+  await runDatabaseMigrations();
+  app.log.info("Database migrations verified/applied automatically");
   await app.listen({ port: env.API_PORT, host: env.API_HOST });
 } catch (err) {
   app.log.error(err);
