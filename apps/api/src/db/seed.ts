@@ -1,5 +1,6 @@
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { pgPool } from "../lib/clients.js";
+import { hashSecretValue } from "../modules/auth/password.js";
 import { db } from "./client.js";
 import {
   addresses,
@@ -18,6 +19,7 @@ import {
 
 async function main() {
   console.info("[db:seed] Seeding Kart database...");
+  const defaultDemoPasswordHash = hashSecretValue("Kart@1234");
 
   // 1. Users (Customer, Seller, Admin)
   const [customer, sellerUserA, sellerUserB, adminUser] = await db
@@ -27,29 +29,46 @@ async function main() {
         email: "customer@kart.local",
         phone: "+919876543210",
         name: "Aarav Sharma",
+        passwordHash: defaultDemoPasswordHash,
         role: "CUSTOMER",
       },
       {
         email: "seller@kart.local",
         phone: "+919876543211",
         name: "RetailNet India",
+        passwordHash: defaultDemoPasswordHash,
         role: "SELLER",
       },
       {
         email: "supercomnet@kart.local",
         phone: "+919876543212",
         name: "SuperComNet",
+        passwordHash: defaultDemoPasswordHash,
         role: "SELLER",
       },
       {
         email: "admin@kart.local",
         phone: "+919876543213",
         name: "Kart Admin",
+        passwordHash: defaultDemoPasswordHash,
         role: "ADMIN",
       },
     ])
     .onConflictDoNothing({ target: users.email })
     .returning();
+
+  // Backfill demo password for already-seeded accounts that have no password set yet
+  for (const demoEmail of [
+    "customer@kart.local",
+    "seller@kart.local",
+    "supercomnet@kart.local",
+    "admin@kart.local",
+  ]) {
+    await db
+      .update(users)
+      .set({ passwordHash: defaultDemoPasswordHash })
+      .where(and(eq(users.email, demoEmail), isNull(users.passwordHash)));
+  }
 
   const existingCustomer =
     customer ??

@@ -19,34 +19,27 @@ export const ActiveSessionDtoSchema = z.object({
 });
 export type ActiveSessionDto = z.infer<typeof ActiveSessionDtoSchema>;
 
-export const PasskeyDtoSchema = z.object({
-  id: z.string().uuid(),
-  credentialId: z.string(),
-  friendlyName: z.string(),
-  deviceType: z.string(),
-  backedUp: z.boolean(),
-  createdAt: z.string(),
-  lastUsedAt: z.string().nullable(),
+export const PasswordLoginRequestSchema = z.object({
+  email: z.string().trim().toLowerCase().email("Enter a valid email address"),
+  password: z.string().min(6, "Password must be at least 6 characters").max(128),
+  deviceId: z.string().trim().max(128).optional(),
+  altchaPayload: z.string().min(8).optional(),
 });
-export type PasskeyDto = z.infer<typeof PasskeyDtoSchema>;
+export type PasswordLoginRequest = z.infer<typeof PasswordLoginRequestSchema>;
 
-export const PasskeyLoginOptionsRequestSchema = z.object({
-  email: z.string().trim().toLowerCase().email("Enter a valid email address").optional(),
-});
-export type PasskeyLoginOptionsRequest = z.infer<typeof PasskeyLoginOptionsRequestSchema>;
-
-export const VerifyPasskeyRegistrationSchema = z.object({
-  friendlyName: z.string().trim().min(1).max(120).optional(),
-  response: z.record(z.unknown()),
-});
-export type VerifyPasskeyRegistrationRequest = z.infer<typeof VerifyPasskeyRegistrationSchema>;
-
-export const VerifyPasskeyLoginSchema = z.object({
-  challengeId: z.string().min(8),
-  response: z.record(z.unknown()),
+export const PasswordRegisterRequestSchema = z.object({
+  email: z.string().trim().toLowerCase().email("Enter a valid email address"),
+  password: z.string().min(8, "Password must be at least 8 characters").max(128),
+  name: z.string().trim().min(2, "Name must be at least 2 characters").max(80),
   deviceId: z.string().trim().max(128).optional(),
 });
-export type VerifyPasskeyLoginRequest = z.infer<typeof VerifyPasskeyLoginSchema>;
+export type PasswordRegisterRequest = z.infer<typeof PasswordRegisterRequestSchema>;
+
+export const SetPasswordRequestSchema = z.object({
+  currentPassword: z.string().min(6).max(128).optional(),
+  newPassword: z.string().min(8, "New password must be at least 8 characters").max(128),
+});
+export type SetPasswordRequest = z.infer<typeof SetPasswordRequestSchema>;
 
 export const OAuthClientDtoSchema = z.object({
   id: z.string().uuid(),

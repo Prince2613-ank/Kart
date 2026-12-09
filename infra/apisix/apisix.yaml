@@ -12,11 +12,10 @@ routes:
     priority: 10
     uris:
       - /api/v1/auth/me
+      - /api/v1/auth/password/set
       - /api/v1/auth/seller-check
       - /api/v1/auth/sessions
       - /api/v1/auth/sessions/*
-      - /api/v1/auth/passkeys
-      - /api/v1/auth/passkeys/register/*
       - /api/v1/cart
       - /api/v1/cart/*
       - /api/v1/addresses
@@ -48,32 +47,10 @@ routes:
           - "WWW-Authenticate"
         timeout: 3000
 
-  # 2. Delete passkey needs forward-auth without matching /passkeys/login/*
-  - id: protected-passkey-delete
-    priority: 15
-    methods: ["DELETE"]
-    uri: /api/v1/auth/passkeys/*
-    upstream_id: kart-api-upstream
-    plugins:
-      forward-auth:
-        uri: "http://api-1:4001/api/v1/internal/auth/introspect"
-        request_headers:
-          - "Authorization"
-        upstream_headers:
-          - "X-User-Id"
-          - "X-User-Email"
-          - "X-User-Role"
-          - "X-Session-Id"
-          - "X-Auth-Scopes"
-          - "X-Gateway-Timestamp"
-          - "X-Gateway-Sig"
-        timeout: 3000
-
-  # 3. Public Passkey login & Guest cart preview endpoints (must bypass forward-auth; strip spoofed headers)
-  - id: public-guest-cart-and-passkey-login
+  # 2. Guest cart preview bypasses forward-auth; strips spoofed headers
+  - id: public-guest-cart-preview
     priority: 100
     uris:
-      - /api/v1/auth/passkeys/login/*
       - /api/v1/cart/preview
     upstream_id: kart-api-upstream
     plugins:
@@ -88,10 +65,13 @@ routes:
             - "X-Gateway-Timestamp"
             - "X-Gateway-Sig"
 
-  # 4. OTP endpoints protected at edge with Redis-backed limit-count + header sanitization
-  - id: otp-edge-ratelimit
+  # 3. OTP & Password auth endpoints protected at edge with Redis-backed limit-count + header sanitization
+  - id: auth-edge-ratelimit
     priority: 100
-    uri: /api/v1/auth/otp/*
+    uris:
+      - /api/v1/auth/otp/*
+      - /api/v1/auth/password/login
+      - /api/v1/auth/password/register
     upstream_id: kart-api-upstream
     plugins:
       limit-count:
@@ -115,7 +95,7 @@ routes:
             - "X-Gateway-Timestamp"
             - "X-Gateway-Sig"
 
-  # 5. Catch-all for remaining public/auth routes (/.well-known/*, /oauth/token, /auth/refresh, /payments/webhook, etc.)
+  # 4. Catch-all for remaining public/auth routes (/.well-known/*, /oauth/token, /auth/refresh, /payments/webhook, etc.)
   - id: public-api-fallback
     priority: 1
     uris:

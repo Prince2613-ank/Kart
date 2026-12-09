@@ -1,9 +1,9 @@
 "use client";
 
-import type { ActiveSessionDto, AddressDto, CouponDto, PasskeyDto } from "@kart/shared";
+import type { ActiveSessionDto, AddressDto, CouponDto } from "@kart/shared";
 import {
   Check,
-  Fingerprint,
+  KeyRound,
   Laptop,
   MapPin,
   Plus,
@@ -17,12 +17,10 @@ import { useDispatch, useSelector } from "react-redux";
 import { Footer } from "@/components/layout/Footer";
 import { StorefrontHeader } from "@/components/layout/StorefrontHeader";
 import {
-  deletePasskeyApi,
-  fetchPasskeys,
   fetchSessions,
-  registerPasskey,
   revokeAllSessionsApi,
   revokeSessionApi,
+  setPasswordApi,
 } from "@/lib/authClient";
 import { createAddress, fetchAddresses } from "@/lib/checkoutClient";
 import {
@@ -44,8 +42,8 @@ export default function AccountPage() {
   const [addresses, setAddresses] = useState<AddressDto[]>([]);
   const [coupons, setCoupons] = useState<CouponDto[]>([]);
   const [sessions, setSessions] = useState<ActiveSessionDto[]>([]);
-  const [passkeys, setPasskeys] = useState<PasskeyDto[]>([]);
-  const [passkeyName, setPasskeyName] = useState("My Laptop Passkey");
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
   const [showAdd, setShowAdd] = useState(false);
 
   const [addrFullName, setAddrFullName] = useState("");
@@ -64,14 +62,12 @@ export default function AccountPage() {
       const couponList = await fetchCouponsApi();
       setCoupons(couponList);
       if (accessToken) {
-        const [addrList, sessionList, passkeyList] = await Promise.all([
+        const [addrList, sessionList] = await Promise.all([
           fetchAddresses(accessToken),
           fetchSessions(accessToken),
-          fetchPasskeys(accessToken),
         ]);
         setAddresses(addrList);
         setSessions(sessionList);
-        setPasskeys(passkeyList);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load account data");
@@ -151,27 +147,19 @@ export default function AccountPage() {
     }
   }
 
-  async function handleAddPasskey() {
+  async function handleSavePassword(e: React.FormEvent) {
+    e.preventDefault();
     if (!accessToken) return;
     setError(null);
     setMessage(null);
     try {
-      const created = await registerPasskey(accessToken, passkeyName);
-      setPasskeys((prev) => [created, ...prev]);
-      setMessage(`Passkey "${created.friendlyName}" registered for biometric sign-in.`);
+      const res = await setPasswordApi(accessToken, newPassword, currentPassword);
+      dispatch(setSession({ accessToken, user: res.user }));
+      setCurrentPassword("");
+      setNewPassword("");
+      setMessage(res.message);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Passkey registration cancelled");
-    }
-  }
-
-  async function handleRemovePasskey(passkeyId: string) {
-    if (!accessToken) return;
-    try {
-      await deletePasskeyApi(accessToken, passkeyId);
-      setPasskeys((prev) => prev.filter((p) => p.id !== passkeyId));
-      setMessage("Passkey removed.");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to remove passkey");
+      setError(err instanceof Error ? err.message : "Failed to update password");
     }
   }
 
@@ -400,57 +388,64 @@ export default function AccountPage() {
               </div>
             </section>
 
-            {/* Security, Passkeys, Devices & Available Coupons */}
+            {/* Password, Active Devices & Available Coupons */}
             <aside className="space-y-5 lg:col-span-5">
-              {/* Passkeys */}
-              <div className="rounded-sm border border-gray-200 bg-white p-5 shadow-sm">
-                <h2 className="mb-2 flex items-center gap-2 text-base font-bold text-gray-900">
-                  <Fingerprint className="h-4 w-4 text-kart-blue" />
-                  Passkeys &amp; Biometric Login ({passkeys.length})
-                </h2>
-                <p className="mb-3 text-[11px] text-gray-500">
-                  Sign in instantly using Windows Hello, Touch ID, or Security Keys without waiting
-                  for OTP emails.
-                </p>
-                <div className="mb-3 flex gap-2">
-                  <input
-                    value={passkeyName}
-                    onChange={(e) => setPasskeyName(e.target.value)}
-                    placeholder="Device nickname"
-                    className="flex-1 rounded-sm border border-gray-300 px-2.5 py-1.5 text-xs"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => void handleAddPasskey()}
-                    className="shrink-0 rounded-sm bg-kart-blue px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700"
+              {/* Password & Account Security */}
+              <form
+                onSubmit={(e) => void handleSavePassword(e)}
+                className="rounded-sm border border-gray-200 bg-white p-5 shadow-sm"
+              >
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <h2 className="flex items-center gap-2 text-base font-bold text-gray-900">
+                    <KeyRound className="h-4 w-4 text-kart-blue" />
+                    Password &amp; Security
+                  </h2>
+                  <span
+                    className={`rounded-sm px-2 py-0.5 text-[10px] font-bold uppercase ${
+                      user.hasPassword
+                        ? "bg-green-100 text-kart-green"
+                        : "bg-amber-100 text-amber-800"
+                    }`}
                   >
-                    + Add Passkey
-                  </button>
+                    {user.hasPassword ? "Password Set" : "OTP Only"}
+                  </span>
                 </div>
-                <div className="space-y-2">
-                  {passkeys.map((pk) => (
-                    <div
-                      key={pk.id}
-                      className="flex items-center justify-between rounded-sm border border-gray-200 px-3 py-2 text-xs"
+                <p className="mb-3 text-[11px] text-gray-500">
+                  {user.hasPassword
+                    ? "Update your password. You can still sign in anytime with Email OTP."
+                    : "Set a password so you can log in faster alongside Email OTP."}
+                </p>
+                <div className="space-y-2.5">
+                  {user.hasPassword && (
+                    <input
+                      type="password"
+                      required
+                      minLength={6}
+                      value={currentPassword}
+                      onChange={(e) => setCurrentPassword(e.target.value)}
+                      placeholder="Current password"
+                      className="w-full rounded-sm border border-gray-300 px-2.5 py-1.5 text-xs"
+                    />
+                  )}
+                  <div className="flex gap-2">
+                    <input
+                      type="password"
+                      required
+                      minLength={8}
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      placeholder="New password (min 8 chars)"
+                      className="flex-1 rounded-sm border border-gray-300 px-2.5 py-1.5 text-xs"
+                    />
+                    <button
+                      type="submit"
+                      className="shrink-0 rounded-sm bg-kart-blue px-3.5 py-1.5 text-xs font-bold text-white hover:bg-blue-700"
                     >
-                      <div>
-                        <p className="font-semibold text-gray-900">{pk.friendlyName}</p>
-                        <p className="text-[11px] text-gray-500">
-                          {pk.deviceType} {pk.backedUp ? "• Synced" : ""}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => void handleRemovePasskey(pk.id)}
-                        className="text-gray-400 hover:text-red-600"
-                        title="Remove Passkey"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  ))}
+                      {user.hasPassword ? "Update" : "Set Password"}
+                    </button>
+                  </div>
                 </div>
-              </div>
+              </form>
 
               {/* Active Devices & Sessions */}
               <div className="rounded-sm border border-gray-200 bg-white p-5 shadow-sm">

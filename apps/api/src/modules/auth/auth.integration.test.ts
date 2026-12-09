@@ -26,7 +26,8 @@ describe("Flipkart-grade auth: RS256 JWKS, Lua rate limit + Altcha, sessions, ga
         `otp:${email}`,
         `otp_attempts:${email}`,
         `otp_risk:${email}`,
-        `rl:otp:email:${email}`
+        `rl:otp:email:${email}`,
+        `pwd_fail:${email}`
       );
     }
     for (const userId of cleanupUserIds) {
@@ -264,6 +265,76 @@ describe("Flipkart-grade auth: RS256 JWKS, Lua rate limit + Altcha, sessions, ga
       payload: {},
     });
     expect(createProdRes.statusCode).toBe(403);
+  });
+
+  it("supports email+password registration, login, Altcha PoW after failed logins, and password update", async () => {
+    const email = `auth.pwd.${crypto.randomUUID().slice(0, 8)}@kart.local`;
+    cleanupEmails.push(email);
+    await valkey.del(`pwd_fail:${email}`);
+
+    const regRes = await app.inject({
+      method: "POST",
+      url: "/api/v1/auth/password/register",
+      payload: {
+        name: "Password Shopper",
+        email,
+        password: "StrongPassword#1",
+      },
+    });
+    expect(regRes.statusCode).toBe(201);
+    const regBody = regRes.json() as {
+      accessToken: string;
+      user: { id: string; hasPassword: boolean };
+    };
+    cleanupUserIds.push(regBody.user.id);
+    expect(regBody.user.hasPassword).toBe(true);
+
+    // 3 wrong password attempts -> triggers STEP_UP_REQUIRED on 4th attempt
+    for (let i = 0; i < 3; i++) {
+      const bad = await app.inject({
+        method: "POST",
+        url: "/api/v1/auth/password/login",
+        payload: { email, password: "WrongPassword#0" },
+      });
+      expect(bad.statusCode).toBe(401);
+    }
+
+    const stepUpRes = await app.inject({
+      method: "POST",
+      url: "/api/v1/auth/password/login",
+      payload: { email, password: "StrongPassword#1" },
+    });
+    expect(stepUpRes.statusCode).toBe(429);
+    const challenge = (stepUpRes.json() as { error: { details: { challenge: Challenge } } }).error
+      .details.challenge;
+    const solution = await solveChallenge({ challenge, deriveKey });
+    const altchaPayload = Buffer.from(JSON.stringify({ challenge, solution })).toString("base64");
+
+    const okLogin = await app.inject({
+      method: "POST",
+      url: "/api/v1/auth/password/login",
+      payload: { email, password: "StrongPassword#1", altchaPayload },
+    });
+    expect(okLogin.statusCode).toBe(200);
+
+    // Update password in /auth/password/set and verify new password logs in
+    const updRes = await app.inject({
+      method: "POST",
+      url: "/api/v1/auth/password/set",
+      headers: { authorization: `Bearer ${regBody.accessToken}` },
+      payload: {
+        currentPassword: "StrongPassword#1",
+        newPassword: "UpdatedPassword#2",
+      },
+    });
+    expect(updRes.statusCode).toBe(200);
+
+    const newLoginRes = await app.inject({
+      method: "POST",
+      url: "/api/v1/auth/password/login",
+      payload: { email, password: "UpdatedPassword#2" },
+    });
+    expect(newLoginRes.statusCode).toBe(200);
   });
 });
 

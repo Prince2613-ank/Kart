@@ -1,11 +1,9 @@
 import {
   boolean,
   index,
-  integer,
   jsonb,
   numeric,
   pgTable,
-  text,
   timestamp,
   uuid,
   varchar,
@@ -17,6 +15,7 @@ export const users = pgTable("users", {
   email: varchar("email", { length: 255 }).notNull().unique(),
   phone: varchar("phone", { length: 20 }).unique(),
   name: varchar("name", { length: 120 }),
+  passwordHash: varchar("password_hash", { length: 256 }),
   role: userRoleEnum("role").notNull().default("CUSTOMER"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -78,26 +77,6 @@ export const userSessions = pgTable(
     index("user_sessions_user_revoked_idx").on(table.userId, table.revokedAt),
     index("user_sessions_refresh_jti_idx").on(table.refreshJti),
   ]
-);
-
-export const userPasskeys = pgTable(
-  "user_passkeys",
-  {
-    id: uuid("id").defaultRandom().primaryKey(),
-    userId: uuid("user_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
-    credentialId: varchar("credential_id", { length: 512 }).notNull().unique(),
-    publicKey: text("public_key").notNull(),
-    counter: integer("counter").notNull().default(0),
-    deviceType: varchar("device_type", { length: 32 }).notNull().default("singleDevice"),
-    backedUp: boolean("backed_up").notNull().default(false),
-    transports: jsonb("transports").$type<string[]>().notNull().default([]),
-    friendlyName: varchar("friendly_name", { length: 120 }).notNull().default("Passkey"),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
-  },
-  (table) => [index("user_passkeys_user_id_idx").on(table.userId)]
 );
 
 export const oauthClients = pgTable(

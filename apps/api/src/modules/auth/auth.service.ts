@@ -3,7 +3,10 @@ import type {
   ActiveSessionDto,
   AuthSessionResponse,
   AuthUser,
+  PasswordLoginRequest,
+  PasswordRegisterRequest,
   SendOtpRequest,
+  SetPasswordRequest,
   VerifyOtpRequest,
 } from "@kart/shared";
 import { jwtVerify, SignJWT } from "jose";
@@ -13,6 +16,7 @@ import { valkey } from "../../lib/clients.js";
 import { kartQueue } from "../../lib/queue.js";
 import { authRepository } from "./auth.repository.js";
 import { signAccessJwt } from "./jwks.js";
+import { hashSecretValue, verifySecretValue } from "./password.js";
 import { consumeTokenBucket, createStepUpChallenge, verifyStepUpPayload } from "./rateLimiter.js";
 
 const OTP_TTL_SECONDS = 300; // 5 minutes
@@ -66,6 +70,7 @@ export function toAuthUser(row: {
   email: string;
   name: string | null;
   phone: string | null;
+  passwordHash?: string | null;
   role: "CUSTOMER" | "SELLER" | "ADMIN";
 }): AuthUser {
   return {
@@ -74,6 +79,7 @@ export function toAuthUser(row: {
     name: row.name,
     phone: row.phone,
     role: row.role,
+    hasPassword: Boolean(row.passwordHash),
   };
 }
 
@@ -141,6 +147,105 @@ export const authService = {
     return createStepUpChallenge();
   },
 
+  async registerWithPassword(input: PasswordRegisterRequest, meta: RequestDeviceMeta) {
+    const email = input.email.trim().toLowerCase();
+    const existing = await authRepository.findUserByEmail(email);
+
+    if (existing?.passwordHash) {
+      throw AppError.conflict("An account with this email already exists. Please sign in.");
+    }
+
+    const passwordHash = hashSecretValue(input.password);
+    const userRow = existing
+      ? await authRepository.updateUserPasswordHash(existing.id, passwordHash, input.name.trim())
+      : await authRepository.createUserWithPassword(email, input.name.trim(), passwordHash);
+
+    if (!userRow) {
+      throw AppError.badRequest("Could not create account");
+    }
+
+    return issueSessionTokens(toAuthUser(userRow), meta);
+  },
+
+  async loginWithPassword(input: PasswordLoginRequest, meta: RequestDeviceMeta) {
+    const email = input.email.trim().toLowerCase();
+    const ip = meta.ipAddress ?? "unknown";
+
+    const ipLimit = await consumeTokenBucket({
+      key: `rl:pwd:ip:${ip}`,
+      capacity: 30,
+      windowSeconds: 600,
+    });
+    if (!ipLimit.allowed) {
+      throw new AppError(
+        `Too many login attempts from this IP. Retry in ${ipLimit.retryAfterSeconds}s.`,
+        429,
+        "RATE_LIMITED"
+      );
+    }
+
+    if (valkey.status === "wait") await valkey.connect();
+    const failCount = Number((await valkey.get(`pwd_fail:${email}`)) ?? "0");
+    if (failCount >= 3 || input.altchaPayload) {
+      if (!input.altchaPayload) {
+        const challenge = await createStepUpChallenge();
+        throw new AppError(
+          "Multiple failed login attempts detected. Complete security check to continue.",
+          429,
+          "STEP_UP_REQUIRED",
+          { challenge }
+        );
+      }
+      const validPow = await verifyStepUpPayload(input.altchaPayload);
+      if (!validPow) {
+        throw AppError.badRequest("Invalid or expired security challenge solution");
+      }
+    }
+
+    const userRow = await authRepository.findUserByEmail(email);
+    const passwordValid = verifySecretValue(input.password, userRow?.passwordHash);
+
+    if (!userRow || !passwordValid) {
+      const nextFail = await valkey.incr(`pwd_fail:${email}`);
+      if (nextFail === 1) {
+        await valkey.expire(`pwd_fail:${email}`, 600);
+      }
+      if (!userRow?.passwordHash && userRow) {
+        throw AppError.unauthorized(
+          "This account currently uses Email OTP only. Login via Email OTP and set a password in My Account."
+        );
+      }
+      throw AppError.unauthorized("Invalid email or password");
+    }
+
+    await valkey.del(`pwd_fail:${email}`);
+    return issueSessionTokens(toAuthUser(userRow), meta);
+  },
+
+  async setPassword(userId: string, input: SetPasswordRequest): Promise<AuthUser> {
+    const userRow = await authRepository.findUserById(userId);
+    if (!userRow) {
+      throw AppError.notFound("User not found");
+    }
+
+    if (userRow.passwordHash) {
+      if (
+        !input.currentPassword ||
+        !verifySecretValue(input.currentPassword, userRow.passwordHash)
+      ) {
+        throw AppError.unauthorized("Current password is incorrect");
+      }
+    }
+
+    const newHash = hashSecretValue(input.newPassword);
+    const updated = await authRepository.updateUserPasswordHash(userId, newHash);
+    if (!updated) {
+      throw AppError.notFound("User not found");
+    }
+
+    return toAuthUser(updated);
+  },
+
   async sendOtp(
     input: SendOtpRequest,
     meta: RequestDeviceMeta
@@ -148,7 +253,7 @@ export const authService = {
     const email = input.email.trim().toLowerCase();
     const ip = meta.ipAddress ?? "unknown";
 
-    // Edge/Service Atomic Lua Token Bucket: max 10 requests / 10m per IP, max 6 / 10m per email
+    // Edge/Service Atomic Lua Token Bucket: max 15 requests / 10m per IP, max 6 / 10m per email
     const ipLimit = await consumeTokenBucket({
       key: `rl:otp:ip:${ip}`,
       capacity: 15,

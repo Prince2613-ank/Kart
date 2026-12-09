@@ -1,11 +1,11 @@
 import {
   CreateOAuthClientRequestSchema,
   OAuthTokenRequestSchema,
-  PasskeyLoginOptionsRequestSchema,
+  PasswordLoginRequestSchema,
+  PasswordRegisterRequestSchema,
   SendOtpRequestSchema,
+  SetPasswordRequestSchema,
   VerifyOtpRequestSchema,
-  VerifyPasskeyLoginSchema,
-  VerifyPasskeyRegistrationSchema,
 } from "@kart/shared";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
@@ -19,17 +19,12 @@ import { env } from "../../config/env.js";
 import { authService, type RequestDeviceMeta } from "./auth.service.js";
 import { getPublicJwks, verifyAccessJwt } from "./jwks.js";
 import { oauthService } from "./oauth.service.js";
-import { passkeyService } from "./passkey.service.js";
 
 const REFRESH_COOKIE_NAME = "kart_refresh_token";
 const REFRESH_COOKIE_MAX_AGE = 7 * 24 * 60 * 60;
 
 const SessionIdParamSchema = z.object({
   sessionId: z.string().uuid("Invalid session ID"),
-});
-
-const PasskeyIdParamSchema = z.object({
-  passkeyId: z.string().uuid("Invalid passkey ID"),
 });
 
 const ClientIdParamSchema = z.object({
@@ -119,6 +114,34 @@ export async function authRoutes(app: FastifyInstance) {
     return authService.createAltchaChallenge();
   });
 
+  // Email + Password Authentication
+  app.post("/api/v1/auth/password/register", async (req, reply) => {
+    const parsed = PasswordRegisterRequestSchema.parse(req.body);
+    const { session, refreshToken } = await authService.registerWithPassword(
+      parsed,
+      getDeviceMeta(req, parsed.deviceId)
+    );
+    setRefreshCookie(req, reply, refreshToken);
+    return reply.code(201).send(session);
+  });
+
+  app.post("/api/v1/auth/password/login", async (req, reply) => {
+    const parsed = PasswordLoginRequestSchema.parse(req.body);
+    const { session, refreshToken } = await authService.loginWithPassword(
+      parsed,
+      getDeviceMeta(req, parsed.deviceId)
+    );
+    setRefreshCookie(req, reply, refreshToken);
+    return reply.code(200).send(session);
+  });
+
+  app.post("/api/v1/auth/password/set", { preHandler: verifyJwt }, async (req) => {
+    const parsed = SetPasswordRequestSchema.parse(req.body);
+    const user = await authService.setPassword(req.authUser!.id, parsed);
+    return { message: "Password updated successfully", user };
+  });
+
+  // Passwordless Email OTP Authentication
   app.post("/api/v1/auth/otp/send", async (req, reply) => {
     const parsed = SendOtpRequestSchema.parse(req.body);
     const result = await authService.sendOtp(parsed, getDeviceMeta(req, parsed.deviceId));
@@ -190,52 +213,6 @@ export async function authRoutes(app: FastifyInstance) {
     const result = await authService.revokeAllSessions(req.authUser!.id);
     reply.clearCookie(REFRESH_COOKIE_NAME, { path: "/" });
     return result;
-  });
-
-  // WebAuthn / FIDO2 Passkeys
-  app.get("/api/v1/auth/passkeys", { preHandler: verifyJwt }, async (req) => {
-    const passkeys = await passkeyService.listPasskeys(req.authUser!.id);
-    return { passkeys };
-  });
-
-  app.post("/api/v1/auth/passkeys/register/options", { preHandler: verifyJwt }, async (req) => {
-    return passkeyService.getRegistrationOptions(req.authUser!.id);
-  });
-
-  app.post(
-    "/api/v1/auth/passkeys/register/verify",
-    { preHandler: verifyJwt },
-    async (req, reply) => {
-      const parsed = VerifyPasskeyRegistrationSchema.parse(req.body);
-      const passkey = await passkeyService.verifyRegistration(
-        req.authUser!.id,
-        parsed.response,
-        parsed.friendlyName
-      );
-      return reply.code(201).send({ passkey });
-    }
-  );
-
-  app.delete("/api/v1/auth/passkeys/:passkeyId", { preHandler: verifyJwt }, async (req) => {
-    const { passkeyId } = PasskeyIdParamSchema.parse(req.params);
-    await passkeyService.deletePasskey(req.authUser!.id, passkeyId);
-    return { message: "Passkey removed" };
-  });
-
-  app.post("/api/v1/auth/passkeys/login/options", async (req) => {
-    const parsed = PasskeyLoginOptionsRequestSchema.parse(req.body ?? {});
-    return passkeyService.getAuthenticationOptions(parsed.email);
-  });
-
-  app.post("/api/v1/auth/passkeys/login/verify", async (req, reply) => {
-    const parsed = VerifyPasskeyLoginSchema.parse(req.body);
-    const { session, refreshToken } = await passkeyService.verifyAuthentication(
-      parsed.challengeId,
-      parsed.response,
-      getDeviceMeta(req, parsed.deviceId)
-    );
-    setRefreshCookie(req, reply, refreshToken);
-    return reply.code(200).send(session);
   });
 
   // Seller / Marketplace Partner OAuth 2.0 (client_credentials)
