@@ -1,21 +1,50 @@
 "use client";
 
-import { CheckCircle2, Package } from "lucide-react";
+import { CheckCircle2, FileDown, Package, RefreshCw, XCircle } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useSelector } from "react-redux";
 import { Footer } from "@/components/layout/Footer";
 import { StorefrontHeader } from "@/components/layout/StorefrontHeader";
-import { fetchOrderDetail, type OrderDetailDto } from "@/lib/checkoutClient";
+import {
+  cancelOrderApi,
+  fetchInvoiceUrlApi,
+  fetchOrderDetail,
+  type OrderDetailDto,
+} from "@/lib/checkoutClient";
 import { formatPaiseToInr } from "@/lib/formatPrice";
 import type { RootState } from "@/store/store";
+
+const TRACKING_STEPS = [
+  { key: "CONFIRMED", label: "Order Confirmed" },
+  { key: "PACKED", label: "Packed" },
+  { key: "SHIPPED", label: "Shipped" },
+  { key: "OUT_FOR_DELIVERY", label: "Out for Delivery" },
+  { key: "DELIVERED", label: "Delivered" },
+] as const;
+
+const CANCELLABLE = new Set(["CREATED", "PAYMENT_PENDING", "CONFIRMED", "PACKED"]);
 
 export default function OrderDetailPage() {
   const params = useParams<{ id: string }>();
   const { accessToken, hydrated } = useSelector((state: RootState) => state.auth);
+
   const [data, setData] = useState<OrderDetailDto | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const loadOrder = useCallback(async () => {
+    if (!accessToken) return;
+    setError(null);
+    try {
+      const detail = await fetchOrderDetail(accessToken, params.id);
+      setData(detail);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load order");
+    }
+  }, [accessToken, params.id]);
 
   useEffect(() => {
     if (!hydrated) return;
@@ -23,18 +52,71 @@ export default function OrderDetailPage() {
       setError("Please login to view order details.");
       return;
     }
+    void loadOrder();
+  }, [accessToken, hydrated, loadOrder]);
 
-    void fetchOrderDetail(accessToken, params.id)
-      .then(setData)
-      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load order"));
-  }, [accessToken, hydrated, params.id]);
+  useEffect(() => {
+    if (!accessToken || !data) return;
+    if (data.order.status !== "CONFIRMED" || data.order.invoiceReady) return;
+
+    let attempts = 0;
+    const timer = window.setInterval(() => {
+      attempts += 1;
+      void loadOrder();
+      if (attempts >= 8) {
+        window.clearInterval(timer);
+      }
+    }, 2000);
+
+    return () => window.clearInterval(timer);
+  }, [accessToken, data, loadOrder]);
+
+  async function handleDownloadInvoice() {
+    if (!accessToken || !data) return;
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const res = await fetchInvoiceUrlApi(accessToken, data.order.id);
+      window.open(res.downloadUrl, "_blank", "noopener,noreferrer");
+      setMessage(`Presigned SeaweedFS PDF URL generated (valid ${res.expiresInSeconds}s).`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Invoice download unavailable");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleCancelOrder() {
+    if (!accessToken || !data) return;
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const updated = await cancelOrderApi(accessToken, data.order.id);
+      setData(updated);
+      setMessage("Order cancelled and inventory restored.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to cancel order");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const activeStepIdx = data ? TRACKING_STEPS.findIndex((s) => s.key === data.order.status) : -1;
 
   return (
     <div className="flex min-h-screen flex-col bg-kart-bg">
       <StorefrontHeader />
 
       <main className="mx-auto w-full max-w-4xl flex-1 px-3 py-6 sm:px-4">
-        {error ? (
+        {message && (
+          <div className="mb-4 rounded-sm border border-blue-200 bg-blue-50 px-4 py-2.5 text-xs font-semibold text-kart-blue">
+            {message}
+          </div>
+        )}
+
+        {error && !data ? (
           <div className="rounded-sm border border-red-200 bg-white p-8 text-center text-sm text-red-600 shadow-sm">
             {error}
           </div>
@@ -44,9 +126,18 @@ export default function OrderDetailPage() {
           </div>
         ) : (
           <div className="space-y-4">
+            {error && (
+              <div className="rounded-sm border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-semibold text-red-700">
+                {error}
+              </div>
+            )}
+
+            {/* Header Summary */}
             <div className="flex flex-wrap items-center justify-between gap-4 rounded-sm border border-gray-200 bg-white p-6 shadow-sm">
               <div className="flex items-center gap-3">
-                {data.order.status === "CONFIRMED" ? (
+                {data.order.status === "CANCELLED" ? (
+                  <XCircle className="h-8 w-8 text-red-600" />
+                ) : data.order.status === "DELIVERED" || data.order.status === "CONFIRMED" ? (
                   <CheckCircle2 className="h-8 w-8 text-kart-green" />
                 ) : (
                   <Package className="h-8 w-8 text-kart-blue" />
@@ -62,14 +153,103 @@ export default function OrderDetailPage() {
                   </p>
                 </div>
               </div>
-              <Link
-                href="/"
-                className="rounded-sm bg-kart-blue px-5 py-2 text-xs font-bold uppercase text-white"
-              >
-                Continue Shopping
-              </Link>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                {data.order.status !== "CANCELLED" && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleDownloadInvoice()}
+                    className="inline-flex items-center gap-1.5 rounded-sm border border-kart-blue bg-white px-4 py-2 text-xs font-bold uppercase text-kart-blue hover:bg-blue-50 disabled:opacity-60"
+                  >
+                    <FileDown className="h-4 w-4" />
+                    {data.order.invoiceReady ? "Download Invoice (PDF)" : "Check Invoice"}
+                  </button>
+                )}
+
+                {CANCELLABLE.has(data.order.status) && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleCancelOrder()}
+                    className="rounded-sm border border-red-300 px-4 py-2 text-xs font-bold uppercase text-red-600 hover:bg-red-50 disabled:opacity-60"
+                  >
+                    Cancel Order
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => void loadOrder()}
+                  title="Refresh order status"
+                  className="rounded-sm border border-gray-300 p-2 text-gray-600 hover:bg-gray-50"
+                >
+                  <RefreshCw className="h-4 w-4" />
+                </button>
+              </div>
             </div>
 
+            {/* Live Step Progress Bar */}
+            <div className="rounded-sm border border-gray-200 bg-white p-6 shadow-sm">
+              <div className="mb-4 flex items-center justify-between">
+                <h2 className="text-sm font-bold uppercase text-gray-500">Tracking Timeline</h2>
+                <Link
+                  href="/orders"
+                  className="text-xs font-semibold text-kart-blue hover:underline"
+                >
+                  ← All Orders
+                </Link>
+              </div>
+
+              {data.order.status === "CANCELLED" ? (
+                <div className="rounded-sm bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
+                  This order was cancelled. Reserved inventory has been restored.
+                </div>
+              ) : data.order.status === "PAYMENT_PENDING" ? (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-sm bg-amber-50 px-4 py-3 text-sm text-amber-800">
+                  <span>Payment is pending confirmation.</span>
+                  {data.payment && (
+                    <Link
+                      href={`/mock-pay/${data.payment.id}`}
+                      className="rounded-sm bg-kart-orange px-4 py-1.5 text-xs font-bold uppercase text-white"
+                    >
+                      Complete Payment
+                    </Link>
+                  )}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-5">
+                  {TRACKING_STEPS.map((step, idx) => {
+                    const completed = activeStepIdx >= idx;
+                    return (
+                      <div
+                        key={step.key}
+                        className="flex items-center gap-2 sm:flex-col sm:text-center"
+                      >
+                        <div
+                          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+                            completed
+                              ? "bg-kart-green text-white"
+                              : "border border-gray-300 bg-gray-100 text-gray-500"
+                          }`}
+                        >
+                          {completed ? "✓" : idx + 1}
+                        </div>
+                        <span
+                          className={`text-xs font-semibold ${
+                            completed ? "text-gray-900" : "text-gray-400"
+                          }`}
+                        >
+                          {step.label}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Address */}
             <div className="rounded-sm border border-gray-200 bg-white p-6 shadow-sm">
               <h2 className="mb-3 text-sm font-bold uppercase text-gray-500">Delivery Address</h2>
               <p className="text-sm font-bold text-gray-900">
@@ -81,6 +261,7 @@ export default function OrderDetailPage() {
               </p>
             </div>
 
+            {/* Items */}
             <div className="rounded-sm border border-gray-200 bg-white p-6 shadow-sm">
               <h2 className="mb-3 text-sm font-bold uppercase text-gray-500">Items</h2>
               <div className="divide-y divide-gray-100">
@@ -96,7 +277,7 @@ export default function OrderDetailPage() {
                 ))}
               </div>
               <div className="mt-3 flex justify-between border-t border-gray-200 pt-3 text-base font-bold">
-                <span>Total Paid</span>
+                <span>Total Amount</span>
                 <span>{formatPaiseToInr(data.order.totalPaise)}</span>
               </div>
             </div>

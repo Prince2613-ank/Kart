@@ -6,15 +6,15 @@
 
 ## Current Active Task
 
-- **Active Phase:** Phase 5 Complete -> Ready to start **Phase 6 (Async Event Worker, PDF Invoices & Order Tracking)**
-- **Next Branch:** `git checkout -b feat/phase-6-worker-orders`
-- **Verify Phase 5 Locally:**
+- **Active Phase:** Phase 6 Complete -> Ready to start **Phase 7 (Seller Portal & Media Upload Pipeline)**
+- **Next Branch:** `git checkout -b feat/phase-7-seller-media`
+- **Verify Phase 6 Locally:**
   ```bash
   npm run infra:up
-  npm run test:concurrency --workspace=@kart/api
   npm run dev:api
+  npm run dev:worker
   npm run dev:web
-  # Open http://localhost:3000 -> Add to Cart -> /checkout -> /mock-pay/[paymentId]
+  # Place a COD or Mock UPI order -> open /orders/[id] -> Download Tax Invoice (PDF) & check http://localhost:8025
   ```
 
 ---
@@ -67,9 +67,9 @@
 
 ### Phase 6: Async Event Worker & Order Tracking
 
-- [ ] Add Gotenberg container for HTML-to-PDF invoices + MinIO presigned download URLs
-- [ ] Wire `OrderConfirmed` -> Worker generates invoice + sends Mailpit email + updates Meilisearch stock
-- [ ] Build My Orders tracking page (`Ordered -> Packed -> Shipped -> Delivered`)
+- [x] Add Gotenberg container (`localhost:3005`) for HTML-to-PDF invoices + SeaweedFS 5-min presigned download URLs
+- [x] Wire `ORDER_CONFIRMED` -> Worker generates GST PDF, uploads to SeaweedFS, emails attachment via Mailpit + DLQ (`kart-events-dlq`)
+- [x] Build My Orders (`/orders`) & Order Tracking page (`/orders/[id]`) with step progress bar & `POST /orders/:id/cancel`
 
 ### Phase 7: Seller Portal & Media Upload Pipeline
 
@@ -92,3 +92,4 @@
 - **2026-12-03:** Completed Phase 3 on `feat/phase-3-search-cache` (Meilisearch indexer + CLI + worker sync, `/api/v1/search` & `/suggest` with O(1) versioned Valkey cache, debounced SearchAutocomplete, and URL-synced faceted `/search` PLP). Next: commit & merge PR into `develop`, then start Phase 4 (`feat/phase-4-pdp-cart`).
 - **2026-12-09:** Completed Phase 4 on `feat/phase-4-pdp-cart` (Catalog/Serviceability/Reviews API with Valkey cache-aside, Cart CRUD + guest preview + stock-capped merge, split sticky `/p/[slug]` PDP, and `/cart`). Next: commit & merge PR into `develop`, then start Phase 5 (`feat/phase-5-checkout-payments`).
 - **2026-12-09:** Completed Phase 5 on `feat/phase-5-checkout-payments` (Addresses API, deadlock-free Valkey + `SELECT FOR UPDATE` Checkout, `Idempotency-Key`, HMAC-SHA256 Mock Payment Gateway, 15-min expiry worker, and 10-thread concurrency test). Next: merge Phase 4 & 5 PRs into `develop`, then start Phase 6 (`feat/phase-6-worker-orders`).
+- **2026-12-09:** Completed Phase 6 on `feat/phase-6-worker-orders` (Gotenberg GST Tax Invoice PDF pipeline, SeaweedFS presigned download URLs, Mailpit attachment email, BullMQ DLQ, Order Cancellation with stock restore, `/orders` and `/orders/[id]` tracking UI). Next: start Phase 7 (`feat/phase-7-seller-media`).

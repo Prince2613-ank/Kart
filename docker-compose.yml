@@ -73,6 +73,13 @@ services:
       - "1025:1025"
       - "8025:8025"
 
+  gotenberg:
+    image: gotenberg/gotenberg:8
+    container_name: kart-gotenberg
+    restart: unless-stopped
+    ports:
+      - "3005:3000"
+
 volumes:
   kart_postgres_data:
   kart_valkey_data:

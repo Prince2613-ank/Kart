@@ -1,10 +1,7 @@
-import { and, desc, eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { AppError } from "../../common/errors/AppError.js";
 import { verifyJwt } from "../../common/middleware/authGuard.js";
-import { db } from "../../db/client.js";
-import { orderItems, orders, payments } from "../../db/schema/index.js";
+import { ordersService } from "./orders.service.js";
 
 const OrderIdParamSchema = z.object({
   id: z.string().uuid(),
@@ -12,30 +9,22 @@ const OrderIdParamSchema = z.object({
 
 export async function ordersRoutes(app: FastifyInstance) {
   app.get("/api/v1/orders", { preHandler: verifyJwt }, async (req) => {
-    const list = await db
-      .select()
-      .from(orders)
-      .where(eq(orders.userId, req.authUser!.id))
-      .orderBy(desc(orders.createdAt));
-
+    const list = await ordersService.listUserOrders(req.authUser!.id);
     return { orders: list };
   });
 
   app.get("/api/v1/orders/:id", { preHandler: verifyJwt }, async (req) => {
     const { id } = OrderIdParamSchema.parse(req.params);
-    const order = await db.query.orders.findFirst({
-      where: and(eq(orders.id, id), eq(orders.userId, req.authUser!.id)),
-    });
+    return ordersService.getOrderDetail(req.authUser!.id, id);
+  });
 
-    if (!order) {
-      throw AppError.notFound("Order not found");
-    }
+  app.post("/api/v1/orders/:id/cancel", { preHandler: verifyJwt }, async (req) => {
+    const { id } = OrderIdParamSchema.parse(req.params);
+    return ordersService.cancelOrder(req.authUser!.id, id);
+  });
 
-    const [items, payment] = await Promise.all([
-      db.select().from(orderItems).where(eq(orderItems.orderId, order.id)),
-      db.query.payments.findFirst({ where: eq(payments.orderId, order.id) }),
-    ]);
-
-    return { order, items, payment };
+  app.get("/api/v1/orders/:id/invoice", { preHandler: verifyJwt }, async (req) => {
+    const { id } = OrderIdParamSchema.parse(req.params);
+    return ordersService.getInvoiceDownloadUrl(req.authUser!.id, id);
   });
 }

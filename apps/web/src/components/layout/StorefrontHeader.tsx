@@ -77,6 +77,12 @@ export function StorefrontHeader() {
                 <span className="font-semibold">{user.name ?? user.email}</span>
                 <span className="text-[11px] text-kart-yellow">{user.role}</span>
               </div>
+              <Link
+                href="/orders"
+                className="hidden rounded-sm bg-white/15 px-2.5 py-1 text-xs font-semibold hover:bg-white/25 sm:inline-block"
+              >
+                My Orders
+              </Link>
               <button
                 type="button"
                 onClick={handleTestRbac}
