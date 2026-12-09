@@ -44,7 +44,7 @@ test("full customer purchase journey: Search -> PDP -> Pincode -> Cart -> OTP Lo
   await expect(page.getByText("Kart").first()).toBeVisible();
 
   // 1. Search from header
-  const searchInput = page.getByPlaceholder("Search for products, brands and more");
+  const searchInput = page.getByPlaceholder("Search for products, brands and more").first();
   await searchInput.fill("iPhone");
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await expect(page).toHaveURL(/\/search\?q=iPhone/i);

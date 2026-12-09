@@ -1,0 +1,15 @@
+apisix:
+  node_listen: 9080
+  config_center: yaml
+  enable_control: true
+
+deployment:
+  role: data_plane
+  role_data_plane:
+    config_provider: yaml
+
+plugins:
+  - forward-auth
+  - limit-count
+  - proxy-rewrite
+  - cors
