@@ -32,7 +32,7 @@
     "@opentelemetry/semantic-conventions": "^1.45.0",
     "@platformatic/prom-client": "^1.0.0",
     "altcha-lib": "^2.10.0",
-    "bullmq": "^5.43.0",
+    "bullmq": "^6.7.12",
     "drizzle-orm": "^0.45.1",
     "fastify": "^5.2.1",
     "fastify-metrics": "^15.0.1",
