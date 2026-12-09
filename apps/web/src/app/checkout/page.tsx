@@ -9,7 +9,7 @@ import { useDispatch, useSelector } from "react-redux";
 import { LoginModal } from "@/components/auth/LoginModal";
 import { Footer } from "@/components/layout/Footer";
 import { StorefrontHeader } from "@/components/layout/StorefrontHeader";
-import { fetchCart } from "@/lib/cartClient";
+import { clearGuestCart, fetchCart, getGuestCart, mergeGuestCartApi } from "@/lib/cartClient";
 import { createAddress, fetchAddresses, placeOrder } from "@/lib/checkoutClient";
 import { formatPaiseToInr } from "@/lib/formatPrice";
 import { setSession } from "@/store/slices/authSlice";
@@ -68,10 +68,16 @@ export default function CheckoutPage() {
     setLoading(true);
     setError(null);
     try {
-      const [cartData, addressList] = await Promise.all([
-        fetchCart(accessToken),
-        fetchAddresses(accessToken),
-      ]);
+      const guestItems = getGuestCart();
+      const cartPromise =
+        guestItems.length > 0
+          ? mergeGuestCartApi(accessToken, guestItems).then((merged) => {
+              clearGuestCart();
+              return merged;
+            })
+          : fetchCart(accessToken);
+
+      const [cartData, addressList] = await Promise.all([cartPromise, fetchAddresses(accessToken)]);
       setCart(cartData);
       dispatch(setCartCount(cartData.summary.itemCount));
       setAddresses(addressList);

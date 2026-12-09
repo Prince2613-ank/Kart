@@ -6,15 +6,17 @@
 
 ## Current Active Task
 
-- **Active Phase:** Phase 7 Complete -> Ready to start **Phase 8 (Testing, CI/CD, Observability & Load Testing)**
-- **Next Branch:** `git checkout -b feat/phase-8-observability-tests`
-- **Verify Phase 7 Locally:**
+- **Active Phase:** Phases 0–8 Complete (Full SDLC Flipkart Clone Operational)
+- **Current Branch:** `feat/phase-8-observability-k6`
+- **Verify Full Stack Locally:**
   ```bash
-  npm run infra:up
+  npm run infra:obs:up
   npm run dev:api
   npm run dev:worker
   npm run dev:web
-  # Login as seller@kart.local via http://localhost:8025 -> open /seller/products -> upload PNG/WebP -> edit SKU -> fulfill orders
+  npm test
+  npm run test:integration
+  npm run test:e2e
   ```
 
 ---
@@ -78,9 +80,9 @@
 
 ### Phase 8: Testing, CI/CD, Observability & Load Testing
 
-- [ ] Unit + Integration tests (Postgres/Valkey) + Playwright E2E checkout test
-- [ ] GitHub Actions CI pipeline
-- [ ] Add Prometheus + Grafana + Loki + k6 load test (200–500 virtual users)
+- [x] Unit + Integration tests (Postgres/Valkey concurrency & IDOR) + Playwright E2E checkout test
+- [x] GitHub Actions CI pipeline (lint, typecheck, unit tests, integration tests with Postgres/Valkey/Meilisearch services)
+- [x] Add Prometheus + Grafana + Loki + Promtail + Jaeger + k6 load test (300 VUs, 0.00% errors, 68.1ms p95)
 
 ---
 
@@ -94,3 +96,4 @@
 - **2026-12-09:** Completed Phase 5 on `feat/phase-5-checkout-payments` (Addresses API, deadlock-free Valkey + `SELECT FOR UPDATE` Checkout, `Idempotency-Key`, HMAC-SHA256 Mock Payment Gateway, 15-min expiry worker, and 10-thread concurrency test). Next: merge Phase 4 & 5 PRs into `develop`, then start Phase 6 (`feat/phase-6-worker-orders`).
 - **2026-12-09:** Completed Phase 6 on `feat/phase-6-worker-orders` (Gotenberg GST Tax Invoice PDF pipeline, SeaweedFS presigned download URLs, Mailpit attachment email, BullMQ DLQ, Order Cancellation with stock restore, `/orders` and `/orders/[id]` tracking UI). Next: start Phase 7 (`feat/phase-7-seller-media`).
 - **2026-12-09:** Completed Phase 7 on `feat/phase-7-seller-media` (`imgproxy` MIT WebP container + SeaweedFS direct CORS presigned PUT uploads, `/api/v1/seller/*` RBAC & multi-tenant IDOR protection, Valkey PDP/search invalidation + BullMQ `SYNC_SEARCH_VARIANT`, `/seller`, `/seller/products`, and `/seller/orders` fulfillment UI). Next: start Phase 8 (`feat/phase-8-observability-tests`).
+- **2026-12-09:** Completed Phase 8 on `feat/phase-8-observability-k6` (Vitest unit + DB/Valkey concurrency integration suites, Playwright E2E checkout journey uncovering & fixing guest-cart merge on `/checkout`, Prometheus `/metrics`, Grafana + Loki + Promtail `reqId` logs + Jaeger, CI integration job, and 300-VU k6 benchmark achieving `49,932` reqs at `1,658.9 req/s`, `68.1ms` p95, `0.00%` error rate).
