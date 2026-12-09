@@ -25,6 +25,10 @@ export async function sellerRoutes(app: FastifyInstance) {
     return sellerService.getDashboard(req.authUser!.id, req.authUser!.role);
   });
 
+  app.get("/api/v1/seller/analytics", { preHandler: [sellerGuard] }, async (req) => {
+    return sellerService.getAnalytics(req.authUser!.id, req.authUser!.role);
+  });
+
   app.get("/api/v1/seller/products", { preHandler: [sellerGuard] }, async (req) => {
     const variants = await sellerService.listProducts(req.authUser!.id, req.authUser!.role);
     return { variants };

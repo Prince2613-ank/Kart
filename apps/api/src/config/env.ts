@@ -6,6 +6,25 @@ const EnvSchema = z.object({
   API_HOST: z.string().default("0.0.0.0"),
   CORS_ORIGIN: z.string().default("http://localhost:3000"),
   DATABASE_URL: z.string().default("postgresql://kart:kart_dev_pass@localhost:5433/kart_db"),
+  IDENTITY_DATABASE_URL: z
+    .string()
+    .default("postgresql://kart:kart_dev_pass@localhost:5433/kart_identity_db"),
+  INVENTORY_DATABASE_URL: z
+    .string()
+    .default("postgresql://kart:kart_dev_pass@localhost:5433/kart_inventory_db"),
+  ORDERS_DATABASE_URL: z
+    .string()
+    .default("postgresql://kart:kart_dev_pass@localhost:5433/kart_orders_db"),
+  MONGODB_URI: z
+    .string()
+    .default("mongodb://kart:kart_mongo_pass@localhost:27017/kart_catalog?authSource=admin"),
+  CLICKHOUSE_URL: z.string().default("http://localhost:8123"),
+  CLICKHOUSE_USER: z.string().default("kart"),
+  CLICKHOUSE_PASSWORD: z.string().default("kart_ch_pass"),
+  CLICKHOUSE_DB: z.string().default("kart_analytics"),
+  NEO4J_URI: z.string().default("bolt://localhost:7687"),
+  NEO4J_USER: z.string().default("neo4j"),
+  NEO4J_PASSWORD: z.string().default("kart_neo4j_pass"),
   VALKEY_URL: z.string().default("redis://localhost:6379"),
   MEILI_URL: z.string().default("http://localhost:7700"),
   MEILI_MASTER_KEY: z.string().default("kart_meili_master_key_dev"),

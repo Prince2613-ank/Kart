@@ -4,7 +4,7 @@ import { deriveKey } from "altcha-lib/algorithms/sha";
 import { eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { db } from "../../db/client.js";
+import { identityDb as db } from "../../db/client.js";
 import { oauthClients, sellers, userSessions, users } from "../../db/schema/index.js";
 import { valkey } from "../../lib/clients.js";
 import { buildServer } from "../../server.js";

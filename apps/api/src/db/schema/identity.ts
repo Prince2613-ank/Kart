@@ -10,6 +10,8 @@ import {
 } from "drizzle-orm/pg-core";
 import { addressTypeEnum, userRoleEnum } from "./enums.js";
 
+export { addressTypeEnum, userRoleEnum };
+
 export const users = pgTable("users", {
   id: uuid("id").defaultRandom().primaryKey(),
   email: varchar("email", { length: 255 }).notNull().unique(),

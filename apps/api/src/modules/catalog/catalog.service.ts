@@ -6,6 +6,7 @@ import type {
   ProductVariantDetail,
 } from "@kart/shared";
 import { AppError } from "../../common/errors/AppError.js";
+import { recordAnalyticsEvent } from "../../db/clickhouse.js";
 import { valkey } from "../../lib/clients.js";
 import { catalogRepository } from "./catalog.repository.js";
 
@@ -167,6 +168,13 @@ export const catalogService = {
     };
 
     await valkey.set(cacheKey, JSON.stringify(data), "EX", PRODUCT_CACHE_TTL);
+
+    void recordAnalyticsEvent({
+      eventType: "PRODUCT_VIEWED",
+      productId: data.product.id,
+      variantId: activeVariant.variantId,
+      sellerId: activeVariant.seller.id,
+    });
 
     return { data, cacheHit: false };
   },

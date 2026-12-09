@@ -2,15 +2,9 @@ import crypto from "node:crypto";
 import { eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { db } from "../../db/client.js";
-import {
-  inventory,
-  orderItems,
-  orders,
-  payments,
-  productVariants,
-  users,
-} from "../../db/schema/index.js";
+import { identityDb, inventoryDb, ordersDb } from "../../db/client.js";
+import { getMongoCollections } from "../../db/mongo.js";
+import { inventory, orderItems, orders, payments, users } from "../../db/schema/index.js";
 import { buildServer } from "../../server.js";
 import { signAccessJwt } from "../auth/jwks.js";
 
@@ -30,26 +24,25 @@ describe("wishlist and returns/refunds flow integration", () => {
   beforeAll(async () => {
     app = await buildServer();
 
-    const customer = await db.query.users.findFirst({
+    const customer = await identityDb.query.users.findFirst({
       where: eq(users.email, "customer@kart.local"),
     });
-    const sellerUser = await db.query.users.findFirst({
+    const sellerUser = await identityDb.query.users.findFirst({
       where: eq(users.email, "seller@kart.local"),
     });
-    const variant = await db.query.productVariants.findFirst({
-      where: eq(productVariants.sku, "IPH16-BLK-128"),
-    });
+    const { productVariants } = await getMongoCollections();
+    const variant = await productVariants.findOne({ sku: "IPH16-BLK-128" });
 
     expect(customer).toBeDefined();
     expect(sellerUser).toBeDefined();
     expect(variant).toBeDefined();
 
     customerId = customer!.id;
-    variantId = variant!.id;
+    variantId = variant!._id;
     customerToken = await signJwt(customer!.id, customer!.email, "CUSTOMER");
     sellerToken = await signJwt(sellerUser!.id, sellerUser!.email, "SELLER");
 
-    const inv = await db.query.inventory.findFirst({
+    const inv = await inventoryDb.query.inventory.findFirst({
       where: eq(inventory.variantId, variantId),
     });
     originalStock = inv!.availableQty;
@@ -57,16 +50,16 @@ describe("wishlist and returns/refunds flow integration", () => {
 
   afterAll(async () => {
     if (createdOrderId) {
-      await db.delete(orders).where(eq(orders.id, createdOrderId));
+      await ordersDb.delete(orders).where(eq(orders.id, createdOrderId));
     }
-    await db
+    await inventoryDb
       .update(inventory)
       .set({ availableQty: originalStock })
       .where(eq(inventory.variantId, variantId));
     await app.close();
   });
 
-  it("toggles wishlist items in PostgreSQL cleanly", async () => {
+  it("toggles wishlist items in MongoDB cleanly", async () => {
     const addRes = await app.inject({
       method: "POST",
       url: "/api/v1/wishlist/toggle",
@@ -95,10 +88,10 @@ describe("wishlist and returns/refunds flow integration", () => {
   });
 
   it("transitions DELIVERED -> RETURN_REQUESTED -> REFUNDED and restores inventory", async () => {
-    const sellerRow = await db.query.sellers.findFirst();
+    const sellerRow = await identityDb.query.sellers.findFirst();
     const orderNumber = `ODTEST${Date.now().toString().slice(-8)}`;
 
-    const [ord] = await db
+    const [ord] = await ordersDb
       .insert(orders)
       .values({
         orderNumber,
@@ -114,7 +107,7 @@ describe("wishlist and returns/refunds flow integration", () => {
       .returning();
     createdOrderId = ord!.id;
 
-    const [item] = await db
+    const [item] = await ordersDb
       .insert(orderItems)
       .values({
         orderId: ord!.id,
@@ -128,7 +121,7 @@ describe("wishlist and returns/refunds flow integration", () => {
       })
       .returning();
 
-    await db.insert(payments).values({
+    await ordersDb.insert(payments).values({
       orderId: ord!.id,
       gateway: "MOCK_UPI",
       status: "SUCCESS",
@@ -153,7 +146,7 @@ describe("wishlist and returns/refunds flow integration", () => {
     expect(refRes.statusCode).toBe(200);
     expect(refRes.json<{ orderStatus: string }>().orderStatus).toBe("REFUNDED");
 
-    const invAfter = await db.query.inventory.findFirst({
+    const invAfter = await inventoryDb.query.inventory.findFirst({
       where: eq(inventory.variantId, variantId),
     });
     expect(invAfter!.availableQty).toBe(originalStock + 2);

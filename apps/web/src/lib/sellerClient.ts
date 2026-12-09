@@ -3,6 +3,7 @@ import type {
   CreateSellerProductRequest,
   PresignUploadRequest,
   PresignUploadResponse,
+  SellerClickHouseAnalytics,
   SellerDashboardResponse,
   SellerOrderItemRowDto,
   SellerVariantItemDto,
@@ -24,6 +25,15 @@ export async function fetchSellerDashboard(accessToken: string): Promise<SellerD
     headers: { Authorization: `Bearer ${accessToken}` },
   });
   return parseOrThrow<SellerDashboardResponse>(res);
+}
+
+export async function fetchSellerAnalytics(
+  accessToken: string
+): Promise<SellerClickHouseAnalytics> {
+  const res = await fetch(`${API_URL}/api/v1/seller/analytics`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  return parseOrThrow<SellerClickHouseAnalytics>(res);
 }
 
 export async function fetchSellerProducts(accessToken: string): Promise<SellerVariantItemDto[]> {

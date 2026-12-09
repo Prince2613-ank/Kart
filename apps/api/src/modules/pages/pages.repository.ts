@@ -1,93 +1,105 @@
 import type { ProductCardSummary } from "@kart/shared";
-import { and, asc, desc, eq, gt, inArray, isNull, lte, or } from "drizzle-orm";
-import { db } from "../../db/client.js";
-import {
-  categories,
-  inventory,
-  pageWidgets,
-  products,
-  productVariants,
-} from "../../db/schema/index.js";
+import { inArray } from "drizzle-orm";
+import { inventoryDb } from "../../db/client.js";
+import { getMongoCollections } from "../../db/mongo.js";
+import { inventory } from "../../db/schema/inventory.js";
 
 export const pagesRepository = {
   async findActiveWidgetsBySlug(pageSlug: string) {
     const now = new Date();
-    return db
-      .select()
-      .from(pageWidgets)
-      .where(
-        and(
-          eq(pageWidgets.pageSlug, pageSlug),
-          eq(pageWidgets.isActive, true),
-          or(isNull(pageWidgets.startsAt), lte(pageWidgets.startsAt, now)),
-          or(isNull(pageWidgets.endsAt), gt(pageWidgets.endsAt, now))
-        )
-      )
-      .orderBy(asc(pageWidgets.position));
+    const { pageWidgets } = await getMongoCollections();
+    const docs = await pageWidgets
+      .find({
+        pageSlug,
+        isActive: true,
+        $and: [
+          { $or: [{ startsAt: null }, { startsAt: { $lte: now } }] },
+          { $or: [{ endsAt: null }, { endsAt: { $gt: now } }] },
+        ],
+      })
+      .sort({ position: 1 })
+      .toArray();
+
+    return docs.map((d) => ({ ...d, id: d._id }));
   },
 
   async findTopCategories() {
-    return db
-      .select({
-        name: categories.name,
-        slug: categories.slug,
-        imageUrl: categories.imageUrl,
-      })
-      .from(categories)
-      .orderBy(asc(categories.displayOrder));
+    const { categories } = await getMongoCollections();
+    const docs = await categories.find({}).sort({ displayOrder: 1 }).toArray();
+    return docs.map((c) => ({
+      name: c.name,
+      slug: c.slug,
+      imageUrl: c.imageUrl,
+    }));
   },
 
   async findProductCards(categorySlugs: string[], limit: number): Promise<ProductCardSummary[]> {
-    const conditions = [eq(productVariants.isActive, true)];
-    if (categorySlugs.length > 0) {
-      conditions.push(inArray(categories.slug, categorySlugs));
-    }
+    const { categories, products, productVariants } = await getMongoCollections();
 
-    const rows = await db
-      .select({
-        variantId: productVariants.id,
-        productId: products.id,
-        title: productVariants.title,
-        slug: productVariants.slug,
-        brand: products.brand,
-        categorySlug: categories.slug,
-        mrpPaise: productVariants.mrpPaise,
-        sellingPricePaise: productVariants.sellingPricePaise,
-        images: productVariants.images,
-        ratingAvg: products.ratingAvg,
-        ratingCount: products.ratingCount,
-        isAssured: products.isAssured,
-        availableQty: inventory.availableQty,
-      })
-      .from(productVariants)
-      .innerJoin(products, eq(productVariants.productId, products.id))
-      .innerJoin(categories, eq(products.categoryId, categories.id))
-      .leftJoin(inventory, eq(inventory.variantId, productVariants.id))
-      .where(and(...conditions))
-      .orderBy(desc(products.ratingCount), asc(productVariants.sellingPricePaise))
-      .limit(limit);
+    const categoryDocs = await categories
+      .find(categorySlugs.length > 0 ? { slug: { $in: categorySlugs } } : {})
+      .toArray();
+    if (categorySlugs.length > 0 && categoryDocs.length === 0) return [];
 
-    return rows.map((row) => {
+    const catMap = new Map(categoryDocs.map((c) => [c._id, c]));
+    const productDocs = await products
+      .find(categorySlugs.length > 0 ? { categoryId: { $in: categoryDocs.map((c) => c._id) } } : {})
+      .sort({ ratingCount: -1 })
+      .toArray();
+    if (productDocs.length === 0) return [];
+
+    const prodMap = new Map(productDocs.map((p) => [p._id, p]));
+    const variants = await productVariants
+      .find({ isActive: true, productId: { $in: productDocs.map((p) => p._id) } })
+      .sort({ sellingPricePaise: 1 })
+      .toArray();
+
+    // Sort matching SQL order: product ratingCount DESC, variant sellingPricePaise ASC
+    variants.sort((a, b) => {
+      const pa = prodMap.get(a.productId);
+      const pb = prodMap.get(b.productId);
+      const rcDiff = (pb?.ratingCount ?? 0) - (pa?.ratingCount ?? 0);
+      return rcDiff !== 0 ? rcDiff : a.sellingPricePaise - b.sellingPricePaise;
+    });
+
+    const sliced = variants.slice(0, limit);
+    if (sliced.length === 0) return [];
+
+    const invRows = await inventoryDb
+      .select({ variantId: inventory.variantId, availableQty: inventory.availableQty })
+      .from(inventory)
+      .where(
+        inArray(
+          inventory.variantId,
+          sliced.map((v) => v._id)
+        )
+      );
+    const qtyMap = new Map(invRows.map((r) => [r.variantId, r.availableQty]));
+
+    return sliced.map((v) => {
+      const prod = prodMap.get(v.productId)!;
+      const cat = catMap.get(prod.categoryId);
+      const availableQty = qtyMap.get(v._id) ?? 0;
       const discountPercent =
-        row.mrpPaise > 0
-          ? Math.max(0, Math.round(((row.mrpPaise - row.sellingPricePaise) / row.mrpPaise) * 100))
+        v.mrpPaise > 0
+          ? Math.max(0, Math.round(((v.mrpPaise - v.sellingPricePaise) / v.mrpPaise) * 100))
           : 0;
 
       return {
-        variantId: row.variantId,
-        productId: row.productId,
-        title: row.title,
-        slug: row.slug,
-        brand: row.brand,
-        categorySlug: row.categorySlug,
-        mrpPaise: row.mrpPaise,
-        sellingPricePaise: row.sellingPricePaise,
+        variantId: v._id,
+        productId: prod._id,
+        title: v.title,
+        slug: v.slug,
+        brand: prod.brand,
+        categorySlug: cat?.slug ?? "electronics",
+        mrpPaise: v.mrpPaise,
+        sellingPricePaise: v.sellingPricePaise,
         discountPercent,
-        imageUrl: row.images[0] ?? "https://placehold.co/400x400/png?text=Kart",
-        ratingAvg: row.ratingAvg,
-        ratingCount: row.ratingCount,
-        isAssured: row.isAssured,
-        inStock: (row.availableQty ?? 0) > 0,
+        imageUrl: v.images[0] ?? "/images/products/iph16-blk.jpg",
+        ratingAvg: prod.ratingAvg,
+        ratingCount: prod.ratingCount,
+        isAssured: prod.isAssured,
+        inStock: availableQty > 0,
       };
     });
   },

@@ -43,6 +43,9 @@ export const HealthResponseSchema = z.object({
     valkey: DependencyStatusSchema,
     meilisearch: DependencyStatusSchema,
     s3: DependencyStatusSchema,
+    mongodb: DependencyStatusSchema.optional(),
+    clickhouse: DependencyStatusSchema.optional(),
+    neo4j: DependencyStatusSchema.optional(),
   }),
 });
 export type HealthResponse = z.infer<typeof HealthResponseSchema>;

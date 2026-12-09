@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import type { SearchQuery, SearchResponse, SuggestResponse } from "@kart/shared";
+import { recordAnalyticsEvent } from "../../db/clickhouse.js";
 import { meili, valkey } from "../../lib/clients.js";
 import { SEARCH_CACHE_VERSION_KEY, SEARCH_INDEX_NAME } from "./search.indexer.js";
 import type { SearchDocument } from "./search.repository.js";
@@ -94,6 +95,9 @@ export const searchService = {
     });
 
     const totalHits = result.estimatedTotalHits ?? result.hits.length;
+    if (query.q.trim().length > 0) {
+      void recordAnalyticsEvent({ eventType: "SEARCH_PERFORMED", query: query.q.trim() });
+    }
     const totalPages = Math.max(1, Math.ceil(totalHits / query.limit));
 
     const data: SearchResponse = {

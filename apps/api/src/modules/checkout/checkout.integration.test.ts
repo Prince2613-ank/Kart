@@ -2,18 +2,13 @@ import crypto from "node:crypto";
 import { eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { db } from "../../db/client.js";
-import {
-  addresses,
-  cartItems,
-  carts,
-  inventory,
-  orders,
-  productVariants,
-  users,
-} from "../../db/schema/index.js";
+import { identityDb, inventoryDb, ordersDb } from "../../db/client.js";
+import { getMongoCollections } from "../../db/mongo.js";
+import { addresses, inventory, orders, users } from "../../db/schema/index.js";
+import { valkey } from "../../lib/clients.js";
 import { buildServer } from "../../server.js";
 import { signAccessJwt } from "../auth/jwks.js";
+import { cartRepository } from "../cart/cart.repository.js";
 import { computeWebhookSignature } from "../payments/payments.service.js";
 
 async function signTestJwt(
@@ -35,13 +30,12 @@ describe("checkout concurrency, webhook idempotency & observability integration"
   beforeAll(async () => {
     app = await buildServer();
 
-    const variant = await db.query.productVariants.findFirst({
-      where: eq(productVariants.sku, "NTH2A-WHT-256"),
-    });
+    const { productVariants } = await getMongoCollections();
+    const variant = await productVariants.findOne({ sku: "NTH2A-WHT-256" });
     expect(variant).toBeDefined();
-    targetVariantId = variant!.id;
+    targetVariantId = variant!._id;
 
-    const inv = await db.query.inventory.findFirst({
+    const inv = await inventoryDb.query.inventory.findFirst({
       where: eq(inventory.variantId, targetVariantId),
     });
     expect(inv).toBeDefined();
@@ -51,13 +45,14 @@ describe("checkout concurrency, webhook idempotency & observability integration"
 
   afterAll(async () => {
     for (const orderId of createdOrderIds) {
-      await db.delete(orders).where(eq(orders.id, orderId));
+      await ordersDb.delete(orders).where(eq(orders.id, orderId));
     }
     for (const userId of createdUserIds) {
-      await db.delete(users).where(eq(users.id, userId));
+      await valkey.del(`kart:cart:${userId}`);
+      await identityDb.delete(users).where(eq(users.id, userId));
     }
     if (targetVariantId) {
-      await db
+      await inventoryDb
         .update(inventory)
         .set({ availableQty: originalAvailable, reservedQty: originalReserved })
         .where(eq(inventory.variantId, targetVariantId));
@@ -82,7 +77,7 @@ describe("checkout concurrency, webhook idempotency & observability integration"
   });
 
   it("allows exactly 1 winner out of 10 parallel checkouts on 1-stock SKU & enforces idempotency", async () => {
-    await db
+    await inventoryDb
       .update(inventory)
       .set({ availableQty: 1, reservedQty: 0 })
       .where(eq(inventory.variantId, targetVariantId));
@@ -90,13 +85,13 @@ describe("checkout concurrency, webhook idempotency & observability integration"
     const racers: Array<{ userId: string; token: string; addressId: string }> = [];
     for (let i = 0; i < 10; i += 1) {
       const email = `vitest-race-${i}-${Date.now()}@kart.local`;
-      const [u] = await db
+      const [u] = await identityDb
         .insert(users)
         .values({ email, name: `Vitest Racer ${i}`, role: "CUSTOMER" })
         .returning();
       createdUserIds.push(u!.id);
 
-      const [addr] = await db
+      const [addr] = await identityDb
         .insert(addresses)
         .values({
           userId: u!.id,
@@ -111,13 +106,7 @@ describe("checkout concurrency, webhook idempotency & observability integration"
         })
         .returning();
 
-      const [cart] = await db.insert(carts).values({ userId: u!.id }).returning();
-      await db.insert(cartItems).values({
-        cartId: cart!.id,
-        variantId: targetVariantId,
-        quantity: 1,
-        savedForLater: false,
-      });
+      await cartRepository.insertCartItem(u!.id, targetVariantId, 1);
 
       const token = await signTestJwt(u!.id, email, "CUSTOMER");
       racers.push({ userId: u!.id, token, addressId: addr!.id });
@@ -218,19 +207,18 @@ describe("checkout concurrency, webhook idempotency & observability integration"
   });
 
   it("blocks cross-seller SKU modification (IDOR prevention -> 403)", async () => {
-    const sellerB = await db.query.users.findFirst({
+    const sellerB = await identityDb.query.users.findFirst({
       where: eq(users.email, "supercomnet@kart.local"),
     });
-    const sellerAVariant = await db.query.productVariants.findFirst({
-      where: eq(productVariants.sku, "IPH16-BLK-128"),
-    });
+    const { productVariants } = await getMongoCollections();
+    const sellerAVariant = await productVariants.findOne({ sku: "IPH16-BLK-128" });
     expect(sellerB).toBeDefined();
     expect(sellerAVariant).toBeDefined();
 
     const sellerBToken = await signTestJwt(sellerB!.id, sellerB!.email, "SELLER");
     const res = await app.inject({
       method: "PATCH",
-      url: `/api/v1/seller/variants/${sellerAVariant!.id}`,
+      url: `/api/v1/seller/variants/${sellerAVariant!._id}`,
       headers: { Authorization: `Bearer ${sellerBToken}` },
       payload: { sellingPricePaise: 100 },
     });

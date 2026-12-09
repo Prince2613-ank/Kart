@@ -1,153 +1,195 @@
-import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
-import { db } from "../../db/client.js";
-import {
-  categories,
-  inventory,
-  pincodeServiceability,
-  productQuestions,
-  products,
-  productVariants,
-  reviews,
-  sellers,
-  users,
-} from "../../db/schema/index.js";
+import crypto from "node:crypto";
+import { eq, inArray } from "drizzle-orm";
+import { identityDb, inventoryDb } from "../../db/client.js";
+import { getMongoCollections } from "../../db/mongo.js";
+import { getGraphRecommendedProductIds } from "../../db/neo4j.js";
+import { sellers, users } from "../../db/schema/identity.js";
+import { inventory, pincodeServiceability } from "../../db/schema/inventory.js";
 
 export const catalogRepository = {
   async findProductDetailBySlug(slug: string) {
-    // Match by variant slug first, then fallback to base product slug
-    const matchedVariant = await db
-      .select({
-        variantId: productVariants.id,
-        productId: productVariants.productId,
-      })
-      .from(productVariants)
-      .where(eq(productVariants.slug, slug))
-      .limit(1);
+    const { categories, products, productVariants, reviews, productQuestions } =
+      await getMongoCollections();
 
-    let productId = matchedVariant[0]?.productId;
-    const activeVariantId = matchedVariant[0]?.variantId;
+    const matchedVariant = await productVariants.findOne({ slug });
+    let productId = matchedVariant?.productId;
+    const activeVariantId = matchedVariant?._id;
 
     if (!productId) {
-      const matchedProduct = await db
-        .select({ id: products.id })
-        .from(products)
-        .where(eq(products.slug, slug))
-        .limit(1);
-      productId = matchedProduct[0]?.id;
+      const matchedProduct = await products.findOne({ slug });
+      productId = matchedProduct?._id;
     }
-
     if (!productId) return null;
 
-    const productRows = await db
-      .select({
-        id: products.id,
-        brand: products.brand,
-        title: products.title,
-        slug: products.slug,
-        description: products.description,
-        highlights: products.highlights,
-        specs: products.specs,
-        ratingAvg: products.ratingAvg,
-        ratingCount: products.ratingCount,
-        isAssured: products.isAssured,
-        categoryName: categories.name,
-        categorySlug: categories.slug,
-      })
-      .from(products)
-      .innerJoin(categories, eq(products.categoryId, categories.id))
-      .where(eq(products.id, productId))
-      .limit(1);
+    const prodDoc = await products.findOne({ _id: productId });
+    if (!prodDoc) return null;
 
-    const product = productRows[0];
-    if (!product) return null;
+    const categoryDoc = await categories.findOne({ _id: prodDoc.categoryId });
+    const product = {
+      id: prodDoc._id,
+      brand: prodDoc.brand,
+      title: prodDoc.title,
+      slug: prodDoc.slug,
+      description: prodDoc.description,
+      highlights: prodDoc.highlights,
+      specs: prodDoc.specs,
+      ratingAvg: prodDoc.ratingAvg,
+      ratingCount: prodDoc.ratingCount,
+      isAssured: prodDoc.isAssured,
+      categoryName: categoryDoc?.name ?? "Electronics",
+      categorySlug: categoryDoc?.slug ?? "electronics",
+    };
 
-    const variantRows = await db
-      .select({
-        variantId: productVariants.id,
-        sku: productVariants.sku,
-        title: productVariants.title,
-        slug: productVariants.slug,
-        attributes: productVariants.attributes,
-        mrpPaise: productVariants.mrpPaise,
-        sellingPricePaise: productVariants.sellingPricePaise,
-        images: productVariants.images,
-        isActive: productVariants.isActive,
-        availableQty: inventory.availableQty,
-        sellerId: sellers.id,
-        sellerStoreName: sellers.storeName,
-        sellerRatingAvg: sellers.ratingAvg,
-        sellerIsVerified: sellers.isVerified,
-      })
-      .from(productVariants)
-      .innerJoin(sellers, eq(productVariants.sellerId, sellers.id))
-      .leftJoin(inventory, eq(inventory.variantId, productVariants.id))
-      .where(eq(productVariants.productId, productId));
+    const variantDocs = await productVariants.find({ productId, isActive: true }).toArray();
+    if (variantDocs.length === 0) return null;
 
-    const activeVariants = variantRows.filter((v) => v.isActive);
-    if (activeVariants.length === 0) return null;
+    const variantIds = variantDocs.map((v) => v._id);
+    const sellerIds = Array.from(new Set(variantDocs.map((v) => v.sellerId)));
 
-    const [reviewRows, questionRows, similarRows] = await Promise.all([
-      db
-        .select({
-          id: reviews.id,
-          rating: reviews.rating,
-          title: reviews.title,
-          comment: reviews.comment,
-          isVerifiedPurchase: reviews.isVerifiedPurchase,
-          helpfulCount: reviews.helpfulCount,
-          createdAt: reviews.createdAt,
-          authorName: users.name,
-          authorEmail: users.email,
-        })
-        .from(reviews)
-        .innerJoin(users, eq(reviews.userId, users.id))
-        .where(eq(reviews.productId, productId))
-        .orderBy(desc(reviews.createdAt))
-        .limit(20),
-      db
-        .select({
-          id: productQuestions.id,
-          question: productQuestions.question,
-          answer: productQuestions.answer,
-          answeredByName: productQuestions.answeredByName,
-          helpfulCount: productQuestions.helpfulCount,
-          createdAt: productQuestions.createdAt,
-          answeredAt: productQuestions.answeredAt,
-          authorName: users.name,
-          authorEmail: users.email,
-        })
-        .from(productQuestions)
-        .innerJoin(users, eq(productQuestions.userId, users.id))
-        .where(eq(productQuestions.productId, productId))
-        .orderBy(desc(productQuestions.helpfulCount), desc(productQuestions.createdAt))
-        .limit(15),
-      db
-        .select({
-          variantId: productVariants.id,
-          productId: products.id,
-          title: productVariants.title,
-          slug: productVariants.slug,
-          brand: products.brand,
-          categorySlug: categories.slug,
-          mrpPaise: productVariants.mrpPaise,
-          sellingPricePaise: productVariants.sellingPricePaise,
-          images: productVariants.images,
-          ratingAvg: products.ratingAvg,
-          ratingCount: products.ratingCount,
-          isAssured: products.isAssured,
-          availableQty: inventory.availableQty,
-        })
-        .from(productVariants)
-        .innerJoin(products, eq(productVariants.productId, products.id))
-        .innerJoin(categories, eq(products.categoryId, categories.id))
-        .leftJoin(inventory, eq(inventory.variantId, productVariants.id))
-        .where(and(eq(productVariants.isActive, true), ne(products.id, productId)))
-        .orderBy(
-          sql`CASE WHEN ${categories.slug} = ${product.categorySlug} THEN 0 ELSE 1 END`,
-          desc(products.ratingCount)
-        )
-        .limit(4),
+    const [invRows, sellerRows, reviewDocs, questionDocs, graphRecIds] = await Promise.all([
+      inventoryDb.select().from(inventory).where(inArray(inventory.variantId, variantIds)),
+      identityDb.select().from(sellers).where(inArray(sellers.id, sellerIds)),
+      reviews.find({ productId }).sort({ createdAt: -1 }).limit(20).toArray(),
+      productQuestions
+        .find({ productId })
+        .sort({ helpfulCount: -1, createdAt: -1 })
+        .limit(15)
+        .toArray(),
+      getGraphRecommendedProductIds(productId, 4),
     ]);
+
+    const invMap = new Map(invRows.map((i) => [i.variantId, i.availableQty]));
+    const sellerMap = new Map(sellerRows.map((s) => [s.id, s]));
+
+    const authorIds = Array.from(
+      new Set([...reviewDocs.map((r) => r.userId), ...questionDocs.map((q) => q.userId)])
+    );
+    const authorRows =
+      authorIds.length > 0
+        ? await identityDb
+            .select({ id: users.id, name: users.name, email: users.email })
+            .from(users)
+            .where(inArray(users.id, authorIds))
+        : [];
+    const authorMap = new Map(authorRows.map((u) => [u.id, u]));
+
+    const activeVariants = variantDocs.map((v) => {
+      const s = sellerMap.get(v.sellerId);
+      return {
+        variantId: v._id,
+        sku: v.sku,
+        title: v.title,
+        slug: v.slug,
+        attributes: v.attributes,
+        mrpPaise: v.mrpPaise,
+        sellingPricePaise: v.sellingPricePaise,
+        images: v.images,
+        isActive: v.isActive,
+        availableQty: invMap.get(v._id) ?? 0,
+        sellerId: v.sellerId,
+        sellerStoreName: s?.storeName ?? "Kart Retail",
+        sellerRatingAvg: s?.ratingAvg ?? "4.50",
+        sellerIsVerified: s?.isVerified ?? true,
+      };
+    });
+
+    const reviewRows = reviewDocs.map((r) => {
+      const author = authorMap.get(r.userId);
+      return {
+        id: r._id,
+        rating: r.rating,
+        title: r.title,
+        comment: r.comment,
+        isVerifiedPurchase: r.isVerifiedPurchase,
+        helpfulCount: r.helpfulCount,
+        createdAt: r.createdAt,
+        authorName: author?.name ?? null,
+        authorEmail: author?.email ?? "customer@kart.local",
+      };
+    });
+
+    const questionRows = questionDocs.map((q) => {
+      const author = authorMap.get(q.userId);
+      return {
+        id: q._id,
+        question: q.question,
+        answer: q.answer,
+        answeredByName: q.answeredByName,
+        helpfulCount: q.helpfulCount,
+        createdAt: q.createdAt,
+        answeredAt: q.answeredAt,
+        authorName: author?.name ?? null,
+        authorEmail: author?.email ?? "customer@kart.local",
+      };
+    });
+
+    // Graph-first similar products (Neo4j), topped up with MongoDB same-category products
+    const candidateProds = await products
+      .find({ _id: { $ne: productId } })
+      .sort({ ratingCount: -1 })
+      .limit(12)
+      .toArray();
+
+    candidateProds.sort((a, b) => {
+      const aGraph = graphRecIds.indexOf(a._id);
+      const bGraph = graphRecIds.indexOf(b._id);
+      if (aGraph !== -1 || bGraph !== -1) {
+        if (aGraph === -1) return 1;
+        if (bGraph === -1) return -1;
+        return aGraph - bGraph;
+      }
+      const aSameCat = a.categoryId === prodDoc.categoryId ? 0 : 1;
+      const bSameCat = b.categoryId === prodDoc.categoryId ? 0 : 1;
+      return aSameCat - bSameCat || b.ratingCount - a.ratingCount;
+    });
+
+    const topSimilarProds = candidateProds.slice(0, 4);
+    const similarVars =
+      topSimilarProds.length > 0
+        ? await productVariants
+            .find({ isActive: true, productId: { $in: topSimilarProds.map((p) => p._id) } })
+            .toArray()
+        : [];
+    const simCatDocs = await categories.find({}).toArray();
+    const simCatMap = new Map(simCatDocs.map((c) => [c._id, c]));
+    const simInvRows =
+      similarVars.length > 0
+        ? await inventoryDb
+            .select()
+            .from(inventory)
+            .where(
+              inArray(
+                inventory.variantId,
+                similarVars.map((v) => v._id)
+              )
+            )
+        : [];
+    const simInvMap = new Map(simInvRows.map((i) => [i.variantId, i.availableQty]));
+
+    const simProdMap = new Map(topSimilarProds.map((p) => [p._id, p]));
+    const seenSimProds = new Set<string>();
+    const similarRows = [];
+    for (const v of similarVars) {
+      if (seenSimProds.has(v.productId)) continue;
+      seenSimProds.add(v.productId);
+      const p = simProdMap.get(v.productId);
+      if (!p) continue;
+      similarRows.push({
+        variantId: v._id,
+        productId: p._id,
+        title: v.title,
+        slug: v.slug,
+        brand: p.brand,
+        categorySlug: simCatMap.get(p.categoryId)?.slug ?? "electronics",
+        mrpPaise: v.mrpPaise,
+        sellingPricePaise: v.sellingPricePaise,
+        images: v.images,
+        ratingAvg: p.ratingAvg,
+        ratingCount: p.ratingCount,
+        isAssured: p.isAssured,
+        availableQty: simInvMap.get(v._id) ?? 0,
+      });
+    }
 
     return {
       product,
@@ -160,7 +202,7 @@ export const catalogRepository = {
   },
 
   async findPincode(pincode: string) {
-    return db.query.pincodeServiceability.findFirst({
+    return inventoryDb.query.pincodeServiceability.findFirst({
       where: eq(pincodeServiceability.pincode, pincode),
     });
   },
@@ -170,150 +212,166 @@ export const catalogRepository = {
     userId: string,
     input: { rating: number; title: string; comment: string }
   ) {
-    return db.transaction(async (tx) => {
-      const product = await tx.query.products.findFirst({
-        where: eq(products.id, productId),
-      });
-      if (!product) return null;
+    const { products, productVariants, reviews } = await getMongoCollections();
+    const product = await products.findOne({ _id: productId });
+    if (!product) return null;
 
-      const [created] = await tx
-        .insert(reviews)
-        .values({
-          productId,
-          userId,
-          rating: input.rating,
-          title: input.title,
-          comment: input.comment,
-          isVerifiedPurchase: false,
-        })
-        .returning();
+    const newReview = {
+      _id: crypto.randomUUID(),
+      productId,
+      userId,
+      rating: input.rating,
+      title: input.title,
+      comment: input.comment,
+      isVerifiedPurchase: false,
+      helpfulCount: 0,
+      createdAt: new Date(),
+    };
+    await reviews.insertOne(newReview);
 
-      const statsRows = await tx
-        .select({
-          avg: sql<string>`ROUND(AVG(${reviews.rating})::numeric, 2)::text`,
-          cnt: sql<number>`COUNT(*)::int`,
-        })
-        .from(reviews)
-        .where(eq(reviews.productId, productId));
-
-      const stats = statsRows[0];
-      if (stats) {
-        await tx
-          .update(products)
-          .set({
-            ratingAvg: stats.avg ?? "0.00",
-            ratingCount: stats.cnt ?? 0,
+    const agg = await reviews
+      .aggregate<{ avg: number; cnt: number }>([
+        { $match: { productId } },
+        { $group: { _id: "$productId", avg: { $avg: "$rating" }, cnt: { $sum: 1 } } },
+      ])
+      .toArray();
+    const stats = agg[0];
+    if (stats) {
+      await products.updateOne(
+        { _id: productId },
+        {
+          $set: {
+            ratingAvg: stats.avg.toFixed(2),
+            ratingCount: stats.cnt,
             updatedAt: new Date(),
-          })
-          .where(eq(products.id, productId));
-      }
+          },
+        }
+      );
+    }
 
-      const variantSlugs = await tx
-        .select({ slug: productVariants.slug })
-        .from(productVariants)
-        .where(eq(productVariants.productId, productId));
-
-      return {
-        review: created!,
-        slugsToInvalidate: [product.slug, ...variantSlugs.map((v) => v.slug)],
-      };
-    });
+    const variantSlugs = await productVariants.find({ productId }).project({ slug: 1 }).toArray();
+    return {
+      review: { ...newReview, id: newReview._id },
+      slugsToInvalidate: [product.slug, ...variantSlugs.map((v) => String(v.slug))],
+    };
   },
 
   async incrementReviewHelpful(reviewId: string) {
-    const [updated] = await db
-      .update(reviews)
-      .set({ helpfulCount: sql`${reviews.helpfulCount} + 1` })
-      .where(eq(reviews.id, reviewId))
-      .returning();
+    const { products, productVariants, reviews } = await getMongoCollections();
+    const updated = await reviews.findOneAndUpdate(
+      { _id: reviewId },
+      { $inc: { helpfulCount: 1 } },
+      { returnDocument: "after" }
+    );
     if (!updated) return null;
 
-    const prod = await db.query.products.findFirst({ where: eq(products.id, updated.productId) });
-    const varSlugs = await db
-      .select({ slug: productVariants.slug })
-      .from(productVariants)
-      .where(eq(productVariants.productId, updated.productId));
+    const prod = await products.findOne({ _id: updated.productId });
+    const varSlugs = await productVariants
+      .find({ productId: updated.productId })
+      .project({ slug: 1 })
+      .toArray();
 
     return {
-      reviewId: updated.id,
+      reviewId: updated._id,
       helpfulCount: updated.helpfulCount,
-      slugsToInvalidate: [prod?.slug ?? "", ...varSlugs.map((v) => v.slug)].filter(Boolean),
+      slugsToInvalidate: [prod?.slug ?? "", ...varSlugs.map((v) => String(v.slug))].filter(Boolean),
     };
   },
 
   async createQuestion(productId: string, userId: string, questionText: string) {
-    const prod = await db.query.products.findFirst({ where: eq(products.id, productId) });
+    const { products, productVariants, productQuestions } = await getMongoCollections();
+    const prod = await products.findOne({ _id: productId });
     if (!prod) return null;
 
-    const [created] = await db
-      .insert(productQuestions)
-      .values({ productId, userId, question: questionText })
-      .returning();
+    const doc = {
+      _id: crypto.randomUUID(),
+      productId,
+      userId,
+      question: questionText,
+      answer: null,
+      answeredByName: null,
+      helpfulCount: 0,
+      createdAt: new Date(),
+      answeredAt: null,
+    };
+    await productQuestions.insertOne(doc);
 
-    const varSlugs = await db
-      .select({ slug: productVariants.slug })
-      .from(productVariants)
-      .where(eq(productVariants.productId, productId));
-
+    const varSlugs = await productVariants.find({ productId }).project({ slug: 1 }).toArray();
     return {
-      question: created!,
-      slugsToInvalidate: [prod.slug, ...varSlugs.map((v) => v.slug)],
+      question: { ...doc, id: doc._id },
+      slugsToInvalidate: [prod.slug, ...varSlugs.map((v) => String(v.slug))],
     };
   },
 
   async answerQuestion(questionId: string, answeredByName: string, answerText: string) {
-    const [updated] = await db
-      .update(productQuestions)
-      .set({
-        answer: answerText,
-        answeredByName,
-        answeredAt: new Date(),
-      })
-      .where(eq(productQuestions.id, questionId))
-      .returning();
+    const { products, productVariants, productQuestions } = await getMongoCollections();
+    const updated = await productQuestions.findOneAndUpdate(
+      { _id: questionId },
+      { $set: { answer: answerText, answeredByName, answeredAt: new Date() } },
+      { returnDocument: "after" }
+    );
     if (!updated) return null;
 
-    const prod = await db.query.products.findFirst({ where: eq(products.id, updated.productId) });
-    const varSlugs = await db
-      .select({ slug: productVariants.slug })
-      .from(productVariants)
-      .where(eq(productVariants.productId, updated.productId));
+    const prod = await products.findOne({ _id: updated.productId });
+    const varSlugs = await productVariants
+      .find({ productId: updated.productId })
+      .project({ slug: 1 })
+      .toArray();
 
     return {
-      question: updated,
-      slugsToInvalidate: [prod?.slug ?? "", ...varSlugs.map((v) => v.slug)].filter(Boolean),
+      question: { ...updated, id: updated._id },
+      slugsToInvalidate: [prod?.slug ?? "", ...varSlugs.map((v) => String(v.slug))].filter(Boolean),
     };
   },
 
   async findVariantsForCompare(variantIds: string[]) {
     if (variantIds.length === 0) return [];
-    return db
-      .select({
-        variantId: productVariants.id,
-        productId: products.id,
-        sku: productVariants.sku,
-        title: productVariants.title,
-        slug: productVariants.slug,
-        brand: products.brand,
-        categoryName: categories.name,
-        categorySlug: categories.slug,
-        specs: products.specs,
-        highlights: products.highlights,
-        attributes: productVariants.attributes,
-        mrpPaise: productVariants.mrpPaise,
-        sellingPricePaise: productVariants.sellingPricePaise,
-        images: productVariants.images,
-        ratingAvg: products.ratingAvg,
-        ratingCount: products.ratingCount,
-        isAssured: products.isAssured,
-        availableQty: inventory.availableQty,
-        sellerStoreName: sellers.storeName,
-      })
-      .from(productVariants)
-      .innerJoin(products, eq(productVariants.productId, products.id))
-      .innerJoin(categories, eq(products.categoryId, categories.id))
-      .innerJoin(sellers, eq(productVariants.sellerId, sellers.id))
-      .leftJoin(inventory, eq(inventory.variantId, productVariants.id))
-      .where(and(inArray(productVariants.id, variantIds), eq(productVariants.isActive, true)));
+    const { categories, products, productVariants } = await getMongoCollections();
+    const variants = await productVariants
+      .find({ _id: { $in: variantIds }, isActive: true })
+      .toArray();
+    if (variants.length === 0) return [];
+
+    const prodIds = Array.from(new Set(variants.map((v) => v.productId)));
+    const sellerIds = Array.from(new Set(variants.map((v) => v.sellerId)));
+
+    const [prodDocs, catDocs, sellerRows, invRows] = await Promise.all([
+      products.find({ _id: { $in: prodIds } }).toArray(),
+      categories.find({}).toArray(),
+      identityDb.select().from(sellers).where(inArray(sellers.id, sellerIds)),
+      inventoryDb.select().from(inventory).where(inArray(inventory.variantId, variantIds)),
+    ]);
+
+    const prodMap = new Map(prodDocs.map((p) => [p._id, p]));
+    const catMap = new Map(catDocs.map((c) => [c._id, c]));
+    const sellerMap = new Map(sellerRows.map((s) => [s.id, s]));
+    const invMap = new Map(invRows.map((i) => [i.variantId, i.availableQty]));
+
+    return variants.map((v) => {
+      const p = prodMap.get(v.productId)!;
+      const c = catMap.get(p.categoryId);
+      const s = sellerMap.get(v.sellerId);
+      return {
+        variantId: v._id,
+        productId: p._id,
+        sku: v.sku,
+        title: v.title,
+        slug: v.slug,
+        brand: p.brand,
+        categoryName: c?.name ?? "Electronics",
+        categorySlug: c?.slug ?? "electronics",
+        specs: p.specs,
+        highlights: p.highlights,
+        attributes: v.attributes,
+        mrpPaise: v.mrpPaise,
+        sellingPricePaise: v.sellingPricePaise,
+        images: v.images,
+        ratingAvg: p.ratingAvg,
+        ratingCount: p.ratingCount,
+        isAssured: p.isAssured,
+        availableQty: invMap.get(v._id) ?? 0,
+        sellerStoreName: s?.storeName ?? "Kart Retail",
+      };
+    });
   },
 };

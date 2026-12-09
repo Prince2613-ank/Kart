@@ -3,8 +3,10 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { AppError } from "../../common/errors/AppError.js";
 import { env } from "../../config/env.js";
-import { db } from "../../db/client.js";
-import { inventory, orderItems, orders, payments } from "../../db/schema/index.js";
+import { recordAnalyticsEvent } from "../../db/clickhouse.js";
+import { inventoryDb, ordersDb } from "../../db/client.js";
+import { inventory } from "../../db/schema/inventory.js";
+import { orderItems, orders, payments } from "../../db/schema/orders.js";
 import { s3Client } from "../../lib/clients.js";
 import { kartQueue } from "../../lib/queue.js";
 
@@ -12,7 +14,7 @@ const CANCELLABLE_STATUSES = new Set(["CREATED", "PAYMENT_PENDING", "CONFIRMED",
 
 export const ordersService = {
   async listUserOrders(userId: string) {
-    const orderList = await db
+    const orderList = await ordersDb
       .select()
       .from(orders)
       .where(eq(orders.userId, userId))
@@ -21,7 +23,10 @@ export const ordersService = {
     if (orderList.length === 0) return [];
 
     const orderIds = orderList.map((o) => o.id);
-    const items = await db.select().from(orderItems).where(inArray(orderItems.orderId, orderIds));
+    const items = await ordersDb
+      .select()
+      .from(orderItems)
+      .where(inArray(orderItems.orderId, orderIds));
 
     const itemsByOrder = new Map<string, typeof items>();
     for (const item of items) {
@@ -42,7 +47,7 @@ export const ordersService = {
   },
 
   async getOrderDetail(userId: string, orderId: string) {
-    const order = await db.query.orders.findFirst({
+    const order = await ordersDb.query.orders.findFirst({
       where: and(eq(orders.id, orderId), eq(orders.userId, userId)),
     });
 
@@ -51,8 +56,8 @@ export const ordersService = {
     }
 
     const [items, payment] = await Promise.all([
-      db.select().from(orderItems).where(eq(orderItems.orderId, order.id)),
-      db.query.payments.findFirst({ where: eq(payments.orderId, order.id) }),
+      ordersDb.select().from(orderItems).where(eq(orderItems.orderId, order.id)),
+      ordersDb.query.payments.findFirst({ where: eq(payments.orderId, order.id) }),
     ]);
 
     return {
@@ -66,7 +71,8 @@ export const ordersService = {
   },
 
   async cancelOrder(userId: string, orderId: string) {
-    const txResult = await db.transaction(async (tx) => {
+    // 1. Lock order inside Orders DB
+    const txResult = await ordersDb.transaction(async (tx) => {
       const lockedOrders = await tx
         .select()
         .from(orders)
@@ -83,30 +89,7 @@ export const ordersService = {
       }
 
       const items = await tx.select().from(orderItems).where(eq(orderItems.orderId, order.id));
-
       const wasPendingPayment = order.status === "PAYMENT_PENDING";
-      for (const item of items) {
-        if (wasPendingPayment) {
-          await tx
-            .update(inventory)
-            .set({
-              availableQty: sql`${inventory.availableQty} + ${item.quantity}`,
-              reservedQty: sql`GREATEST(0, ${inventory.reservedQty} - ${item.quantity})`,
-              version: sql`${inventory.version} + 1`,
-              updatedAt: new Date(),
-            })
-            .where(eq(inventory.variantId, item.variantId));
-        } else {
-          await tx
-            .update(inventory)
-            .set({
-              availableQty: sql`${inventory.availableQty} + ${item.quantity}`,
-              version: sql`${inventory.version} + 1`,
-              updatedAt: new Date(),
-            })
-            .where(eq(inventory.variantId, item.variantId));
-        }
-      }
 
       await tx
         .update(orders)
@@ -131,16 +114,46 @@ export const ordersService = {
 
       return {
         orderId: order.id,
-        status: "CANCELLED" as const,
-        variantIds: items.map((i) => i.variantId),
+        wasPendingPayment,
+        items,
       };
     });
 
+    // 2. Compensating Inventory DB stock restore across domain boundary
+    await inventoryDb.transaction(async (invTx) => {
+      for (const item of txResult.items) {
+        await invTx
+          .update(inventory)
+          .set({
+            availableQty: sql`${inventory.availableQty} + ${item.quantity}`,
+            ...(txResult.wasPendingPayment
+              ? { reservedQty: sql`GREATEST(0, ${inventory.reservedQty} - ${item.quantity})` }
+              : {}),
+            version: sql`${inventory.version} + 1`,
+            updatedAt: new Date(),
+          })
+          .where(eq(inventory.variantId, item.variantId));
+      }
+    });
+
+    void Promise.allSettled(
+      txResult.items.map((item) =>
+        recordAnalyticsEvent({
+          eventType: "ORDER_CANCELLED",
+          userId,
+          sellerId: item.sellerId,
+          variantId: item.variantId,
+          revenuePaise: item.unitPricePaise * item.quantity,
+          quantity: item.quantity,
+        })
+      )
+    );
+
     await Promise.all(
-      txResult.variantIds.map((variantId) =>
+      txResult.items.map((item) =>
         kartQueue.add("sync-search-variant", {
           type: "SYNC_SEARCH_VARIANT",
-          variantId,
+          variantId: item.variantId,
         })
       )
     );
@@ -149,7 +162,7 @@ export const ordersService = {
   },
 
   async requestReturn(userId: string, orderId: string, reason: string) {
-    await db.transaction(async (tx) => {
+    await ordersDb.transaction(async (tx) => {
       const lockedOrders = await tx
         .select()
         .from(orders)
@@ -185,7 +198,7 @@ export const ordersService = {
   },
 
   async getInvoiceDownloadUrl(userId: string, orderId: string) {
-    const order = await db.query.orders.findFirst({
+    const order = await ordersDb.query.orders.findFirst({
       where: and(eq(orders.id, orderId), eq(orders.userId, userId)),
     });
 

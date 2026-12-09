@@ -1,28 +1,19 @@
+import crypto from "node:crypto";
 import { and, eq, isNull } from "drizzle-orm";
-import { pgPool } from "../lib/clients.js";
+import { closeAllClients } from "../lib/clients.js";
 import { hashSecretValue } from "../modules/auth/password.js";
-import { db } from "./client.js";
-import {
-  addresses,
-  categories,
-  coupons,
-  inventory,
-  pageWidgets,
-  pincodeServiceability,
-  productQuestions,
-  products,
-  productVariants,
-  reviews,
-  sellers,
-  users,
-} from "./schema/index.js";
+import { clickhouse, ensureClickHouseSchema, recordAnalyticsEvent } from "./clickhouse.js";
+import { identityDb, inventoryDb } from "./client.js";
+import { ensureMongoIndexes, getMongoCollections } from "./mongo.js";
+import { ensureNeo4jSchema, recordPurchaseGraph } from "./neo4j.js";
+import { addresses, inventory, pincodeServiceability, sellers, users } from "./schema/index.js";
 
 async function main() {
-  console.info("[db:seed] Seeding Kart database...");
+  console.info("[db:seed] Seeding Kart polyglot engines...");
   const defaultDemoPasswordHash = hashSecretValue("Kart@1234");
 
-  // 1. Users (Customer, Seller, Admin)
-  const [customer, sellerUserA, sellerUserB, adminUser] = await db
+  // 1. Identity DB (PostgreSQL): Users (Customer, Seller, Admin)
+  const [customer, sellerUserA, sellerUserB, adminUser] = await identityDb
     .insert(users)
     .values([
       {
@@ -57,14 +48,13 @@ async function main() {
     .onConflictDoNothing({ target: users.email })
     .returning();
 
-  // Backfill demo password for already-seeded accounts that have no password set yet
   for (const demoEmail of [
     "customer@kart.local",
     "seller@kart.local",
     "supercomnet@kart.local",
     "admin@kart.local",
   ]) {
-    await db
+    await identityDb
       .update(users)
       .set({ passwordHash: defaultDemoPasswordHash })
       .where(and(eq(users.email, demoEmail), isNull(users.passwordHash)));
@@ -72,23 +62,27 @@ async function main() {
 
   const existingCustomer =
     customer ??
-    (await db.query.users.findFirst({ where: (u, { eq }) => eq(u.email, "customer@kart.local") }))!;
+    (await identityDb.query.users.findFirst({
+      where: (u, { eq: eqFn }) => eqFn(u.email, "customer@kart.local"),
+    }))!;
   const existingSellerA =
     sellerUserA ??
-    (await db.query.users.findFirst({ where: (u, { eq }) => eq(u.email, "seller@kart.local") }))!;
+    (await identityDb.query.users.findFirst({
+      where: (u, { eq: eqFn }) => eqFn(u.email, "seller@kart.local"),
+    }))!;
   const existingSellerB =
     sellerUserB ??
-    (await db.query.users.findFirst({
-      where: (u, { eq }) => eq(u.email, "supercomnet@kart.local"),
+    (await identityDb.query.users.findFirst({
+      where: (u, { eq: eqFn }) => eqFn(u.email, "supercomnet@kart.local"),
     }))!;
   void adminUser;
 
-  // 2. Customer Address
-  const existingAddresses = await db.query.addresses.findMany({
-    where: (a, { eq }) => eq(a.userId, existingCustomer.id),
+  // 2. Identity DB: Customer Default Address
+  const existingAddresses = await identityDb.query.addresses.findMany({
+    where: (a, { eq: eqFn }) => eqFn(a.userId, existingCustomer.id),
   });
   if (existingAddresses.length === 0) {
-    await db.insert(addresses).values({
+    await identityDb.insert(addresses).values({
       userId: existingCustomer.id,
       fullName: "Aarav Sharma",
       phone: "+919876543210",
@@ -102,8 +96,8 @@ async function main() {
     });
   }
 
-  // 3. Sellers
-  await db
+  // 3. Identity DB: Sellers
+  await identityDb
     .insert(sellers)
     .values([
       {
@@ -125,11 +119,14 @@ async function main() {
     ])
     .onConflictDoNothing({ target: sellers.userId });
 
-  const sellerRows = await db.select().from(sellers);
+  const sellerRows = await identityDb.select().from(sellers);
   const sellerA = sellerRows.find((s) => s.storeName === "RetailNet Official") ?? sellerRows[0]!;
   const sellerB = sellerRows.find((s) => s.storeName === "SuperComNet") ?? sellerRows[0]!;
 
-  // 4. Categories
+  // 4. MongoDB Catalog Engine: Categories, Products, Variants, Reviews, Coupons, Q&A, PageWidgets
+  await ensureMongoIndexes();
+  const cols = await getMongoCollections();
+
   const categoryData = [
     {
       name: "Mobiles",
@@ -162,19 +159,29 @@ async function main() {
       displayOrder: 5,
     },
   ];
-  for (const cat of categoryData) {
-    await db
-      .insert(categories)
-      .values(cat)
-      .onConflictDoUpdate({
-        target: categories.slug,
-        set: { name: cat.name, imageUrl: cat.imageUrl, displayOrder: cat.displayOrder },
-      });
-  }
-  const allCategories = await db.select().from(categories);
-  const catMap = new Map(allCategories.map((c) => [c.slug, c.id]));
 
-  // 5. Products + Variants + Inventory
+  const catMap = new Map<string, string>();
+  for (const cat of categoryData) {
+    const existing = await cols.categories.findOne({ slug: cat.slug });
+    const categoryId = existing?._id ?? crypto.randomUUID();
+    await cols.categories.updateOne(
+      { slug: cat.slug },
+      {
+        $set: {
+          name: cat.name,
+          slug: cat.slug,
+          parentId: null,
+          imageUrl: cat.imageUrl,
+          displayOrder: cat.displayOrder,
+        },
+        $setOnInsert: { _id: categoryId },
+      },
+      { upsert: true }
+    );
+    catMap.set(cat.slug, categoryId);
+  }
+
+  // 5. Products + Variants (MongoDB) + Inventory (Inventory PostgreSQL DB)
   const catalogSeed: Array<{
     categorySlug: string;
     brand: string;
@@ -202,9 +209,10 @@ async function main() {
       brand: "Apple",
       title: "Apple iPhone 16",
       slug: "apple-iphone-16",
-      description: "iPhone 16 with A18 Bionic chip, 48MP Fusion camera, and Camera Control.",
+      description:
+        "Apple iPhone 16 with A18 chip, 48MP Fusion camera, Camera Control, and Super Retina XDR display.",
       highlights: [
-        "128 GB / 256 GB ROM",
+        "128 GB ROM",
         "15.49 cm (6.1 inch) Super Retina XDR Display",
         "48MP + 12MP | 12MP Front Camera",
         "A18 Chip, 6 Core Processor",
@@ -310,7 +318,7 @@ async function main() {
           attributes: { Color: "White", Storage: "256 GB" },
           mrpPaise: 2799900,
           sellingPricePaise: 2399900,
-          stock: 1, // Ideal for Phase 5 concurrency race-condition testing!
+          stock: 1, // Ideal for concurrency race-condition testing
           sellerId: sellerA.id,
           images: ["/images/products/nth2a-wht.jpg", "/images/products/nth2a-blk.jpg"],
         },
@@ -432,60 +440,73 @@ async function main() {
     },
   ];
 
+  const productIdsBySlug = new Map<string, string>();
+  const variantIdsBySku = new Map<string, string>();
+  const now = new Date();
+
   for (const item of catalogSeed) {
     const categoryId = catMap.get(item.categorySlug);
     if (!categoryId) continue;
 
-    await db
-      .insert(products)
-      .values({
-        categoryId,
-        brand: item.brand,
-        title: item.title,
-        slug: item.slug,
-        description: item.description,
-        highlights: item.highlights,
-        specs: item.specs,
-        ratingAvg: item.ratingAvg,
-        ratingCount: item.ratingCount,
-        isAssured: true,
-      })
-      .onConflictDoNothing({ target: products.slug });
-
-    const prod = await db.query.products.findFirst({
-      where: (p, { eq }) => eq(p.slug, item.slug),
-    });
-    if (!prod) continue;
+    const existingProd = await cols.products.findOne({ slug: item.slug });
+    const productId = existingProd?._id ?? crypto.randomUUID();
+    await cols.products.updateOne(
+      { slug: item.slug },
+      {
+        $set: {
+          categoryId,
+          brand: item.brand,
+          title: item.title,
+          slug: item.slug,
+          description: item.description,
+          highlights: item.highlights,
+          specs: item.specs,
+          ratingAvg: item.ratingAvg,
+          ratingCount: item.ratingCount,
+          isAssured: true,
+          updatedAt: now,
+        },
+        $setOnInsert: {
+          _id: productId,
+          createdAt: now,
+        },
+      },
+      { upsert: true }
+    );
+    productIdsBySlug.set(item.slug, productId);
 
     for (const v of item.variants) {
-      await db
-        .insert(productVariants)
-        .values({
-          productId: prod.id,
-          sellerId: v.sellerId,
-          sku: v.sku,
-          title: v.title,
-          slug: v.slug,
-          attributes: v.attributes,
-          mrpPaise: v.mrpPaise,
-          sellingPricePaise: v.sellingPricePaise,
-          images: v.images,
-          isActive: true,
-        })
-        .onConflictDoUpdate({
-          target: productVariants.sku,
-          set: { images: v.images },
-        });
+      const existingVar = await cols.productVariants.findOne({ sku: v.sku });
+      const variantId = existingVar?._id ?? crypto.randomUUID();
+      await cols.productVariants.updateOne(
+        { sku: v.sku },
+        {
+          $set: {
+            productId,
+            sellerId: v.sellerId,
+            sku: v.sku,
+            title: v.title,
+            slug: v.slug,
+            attributes: v.attributes,
+            mrpPaise: v.mrpPaise,
+            sellingPricePaise: v.sellingPricePaise,
+            images: v.images,
+            isActive: true,
+          },
+          $setOnInsert: {
+            _id: variantId,
+            createdAt: now,
+          },
+        },
+        { upsert: true }
+      );
+      variantIdsBySku.set(v.sku, variantId);
 
-      const variantRow = await db.query.productVariants.findFirst({
-        where: (pv, { eq }) => eq(pv.sku, v.sku),
-      });
-      if (!variantRow) continue;
-
-      await db
+      // Seed stock in isolated Inventory PostgreSQL DB
+      await inventoryDb
         .insert(inventory)
         .values({
-          variantId: variantRow.id,
+          variantId,
           availableQty: v.stock,
           reservedQty: 0,
           warehousePincode: "560100",
@@ -494,28 +515,56 @@ async function main() {
     }
   }
 
-  // 6. Sample Review
-  const iphoneProduct = await db.query.products.findFirst({
-    where: (p, { eq }) => eq(p.slug, "apple-iphone-16"),
-  });
-  if (iphoneProduct) {
-    const existingReviews = await db.query.reviews.findMany({
-      where: (r, { eq }) => eq(r.productId, iphoneProduct.id),
-    });
-    if (existingReviews.length === 0) {
-      await db.insert(reviews).values({
-        productId: iphoneProduct.id,
+  // 6. Sample Review & Q&A in MongoDB
+  const iphoneProductId = productIdsBySlug.get("apple-iphone-16");
+  if (iphoneProductId) {
+    const existingReviews = await cols.reviews.countDocuments({ productId: iphoneProductId });
+    if (existingReviews === 0) {
+      await cols.reviews.insertOne({
+        _id: crypto.randomUUID(),
+        productId: iphoneProductId,
         userId: existingCustomer.id,
         rating: 5,
         title: "Terrific upgrade & super fast delivery",
         comment: "Camera control button is super handy and battery easily lasts a full day.",
         isVerifiedPurchase: true,
+        helpfulCount: 14,
+        createdAt: now,
       });
+    }
+
+    const existingQa = await cols.productQuestions.countDocuments({ productId: iphoneProductId });
+    if (existingQa === 0) {
+      await cols.productQuestions.insertMany([
+        {
+          _id: crypto.randomUUID(),
+          productId: iphoneProductId,
+          userId: existingCustomer.id,
+          question: "Does it support 5G dual SIM with Jio and Airtel in India?",
+          answer: "Yes, it supports Dual SIM (1 Nano SIM + 1 eSIM) on all Indian 5G bands.",
+          answeredByName: "RetailNet Official",
+          helpfulCount: 19,
+          createdAt: now,
+          answeredAt: now,
+        },
+        {
+          _id: crypto.randomUUID(),
+          productId: iphoneProductId,
+          userId: existingCustomer.id,
+          question: "Is a USB-C power adapter included inside the box?",
+          answer:
+            "Inside the box you get the handset, USB-C woven charge cable (1m), and documentation. Power adapter is sold separately.",
+          answeredByName: "RetailNet Official",
+          helpfulCount: 12,
+          createdAt: now,
+          answeredAt: now,
+        },
+      ]);
     }
   }
 
-  // 7. Pincode Serviceability
-  await db
+  // 7. Inventory DB: Pincode Serviceability
+  await inventoryDb
     .insert(pincodeServiceability)
     .values([
       {
@@ -557,73 +606,51 @@ async function main() {
     ])
     .onConflictDoNothing({ target: pincodeServiceability.pincode });
 
-  // 7b. Coupons & Customer Q&A
-  await db
-    .insert(coupons)
-    .values([
+  // 7b. MongoDB: Coupons
+  const seedCoupons = [
+    {
+      code: "KART10",
+      title: "10% Instant Coupon",
+      description: "Save 10% up to ₹2,000 on orders ₹999 or above",
+      discountType: "PERCENT",
+      discountValue: 10,
+      maxDiscountPaise: 200000,
+      minOrderPaise: 99900,
+      isActive: true,
+    },
+    {
+      code: "FESTIVE500",
+      title: "Flat ₹500 Festive Off",
+      description: "Flat ₹500 instant savings on orders ₹4,999+",
+      discountType: "FLAT",
+      discountValue: 50000,
+      maxDiscountPaise: 50000,
+      minOrderPaise: 499900,
+      isActive: true,
+    },
+    {
+      code: "PLUS250",
+      title: "Kart Plus Member ₹250 Off",
+      description: "Flat ₹250 off on orders ₹1,999+",
+      discountType: "FLAT",
+      discountValue: 25000,
+      maxDiscountPaise: 25000,
+      minOrderPaise: 199900,
+      isActive: true,
+    },
+  ];
+  for (const c of seedCoupons) {
+    await cols.coupons.updateOne(
+      { code: c.code },
       {
-        code: "KART10",
-        title: "10% Instant Coupon",
-        description: "Save 10% up to ₹2,000 on orders ₹999 or above",
-        discountType: "PERCENT",
-        discountValue: 10,
-        maxDiscountPaise: 200000,
-        minOrderPaise: 99900,
-        isActive: true,
+        $set: c,
+        $setOnInsert: { _id: crypto.randomUUID(), createdAt: now },
       },
-      {
-        code: "FESTIVE500",
-        title: "Flat ₹500 Festive Off",
-        description: "Flat ₹500 instant savings on orders ₹4,999+",
-        discountType: "FLAT",
-        discountValue: 50000,
-        maxDiscountPaise: 50000,
-        minOrderPaise: 499900,
-        isActive: true,
-      },
-      {
-        code: "PLUS250",
-        title: "Kart Plus Member ₹250 Off",
-        description: "Flat ₹250 off on orders ₹1,999+",
-        discountType: "FLAT",
-        discountValue: 25000,
-        maxDiscountPaise: 25000,
-        minOrderPaise: 199900,
-        isActive: true,
-      },
-    ])
-    .onConflictDoNothing({ target: coupons.code });
-
-  if (iphoneProduct) {
-    const existingQa = await db.query.productQuestions.findMany({
-      where: (q, { eq: qEq }) => qEq(q.productId, iphoneProduct.id),
-    });
-    if (existingQa.length === 0) {
-      await db.insert(productQuestions).values([
-        {
-          productId: iphoneProduct.id,
-          userId: existingCustomer.id,
-          question: "Does it support 5G dual SIM with Jio and Airtel in India?",
-          answer: "Yes, it supports Dual SIM (1 Nano SIM + 1 eSIM) on all Indian 5G bands.",
-          answeredByName: "RetailNet Official",
-          helpfulCount: 19,
-          answeredAt: new Date(),
-        },
-        {
-          productId: iphoneProduct.id,
-          userId: existingCustomer.id,
-          question: "Is a USB-C power adapter included inside the box?",
-          answer:
-            "Inside the box you get the handset, USB-C woven charge cable (1m), and documentation. Power adapter is sold separately.",
-          answeredByName: "RetailNet Official",
-          helpfulCount: 12,
-          answeredAt: new Date(),
-        },
-      ]);
-    }
+      { upsert: true }
+    );
   }
 
-  // 8. Server-Driven UI (MultiWidget) Homepage Config
+  // 8. MongoDB: Server-Driven UI (MultiWidget) Homepage Config
   const heroBanners = [
     {
       title: "iPhone 16 Festive Offer",
@@ -641,102 +668,148 @@ async function main() {
     },
   ];
 
-  const existingWidgets = await db.query.pageWidgets.findMany({
-    where: (w, { eq: wEq }) => wEq(w.pageSlug, "home"),
-  });
-  if (existingWidgets.length === 0) {
-    await db.insert(pageWidgets).values([
-      {
-        pageSlug: "home",
-        position: 1,
-        widgetType: "CATEGORY_STRIP",
-        title: "Top Categories",
-        config: {
-          categories: categoryData,
-        },
-        isActive: true,
+  const widgetSeed = [
+    {
+      pageSlug: "home",
+      position: 1,
+      widgetType: "CATEGORY_STRIP" as const,
+      title: "Top Categories",
+      config: { categories: categoryData },
+      isActive: true,
+      startsAt: null,
+      endsAt: null,
+    },
+    {
+      pageSlug: "home",
+      position: 2,
+      widgetType: "HERO_CAROUSEL" as const,
+      title: "Big Saving Days",
+      config: { banners: heroBanners },
+      isActive: true,
+      startsAt: null,
+      endsAt: null,
+    },
+    {
+      pageSlug: "home",
+      position: 3,
+      widgetType: "DEALS_ROW" as const,
+      title: "Best of Mobiles & Electronics",
+      config: { categorySlugs: ["mobiles", "electronics", "laptops"], limit: 6 },
+      isActive: true,
+      startsAt: null,
+      endsAt: null,
+    },
+    {
+      pageSlug: "home",
+      position: 4,
+      widgetType: "BANK_OFFER_STRIP" as const,
+      title: "Bank Offers",
+      config: {
+        text: "10% Instant Discount on HDFC & Axis Bank Credit Cards | Use code KART10 at Checkout",
       },
-      {
-        pageSlug: "home",
-        position: 2,
-        widgetType: "HERO_CAROUSEL",
-        title: "Big Saving Days",
-        config: {
-          banners: heroBanners,
-        },
-        isActive: true,
+      isActive: true,
+      startsAt: null,
+      endsAt: null,
+    },
+    {
+      pageSlug: "home",
+      position: 5,
+      widgetType: "GRID_4X4" as const,
+      title: "Top Deals on Fashion, Appliances & Tech",
+      config: {
+        categorySlugs: ["fashion", "appliances", "mobiles", "electronics"],
+        limit: 8,
+        viewAllHref: "/search",
       },
+      isActive: true,
+      startsAt: null,
+      endsAt: null,
+    },
+  ];
+
+  for (const w of widgetSeed) {
+    await cols.pageWidgets.updateOne(
+      { pageSlug: w.pageSlug, position: w.position },
       {
-        pageSlug: "home",
-        position: 3,
-        widgetType: "DEALS_ROW",
-        title: "Best of Mobiles & Electronics",
-        config: {
-          categorySlugs: ["mobiles", "electronics", "laptops"],
-          limit: 6,
-        },
-        isActive: true,
+        $set: w,
+        $setOnInsert: { _id: crypto.randomUUID() },
       },
-      {
-        pageSlug: "home",
-        position: 4,
-        widgetType: "BANK_OFFER_STRIP",
-        title: "Bank Offers",
-        config: {
-          text: "10% Instant Discount on HDFC & Axis Bank Credit Cards | Use code KART10 at Checkout",
-        },
-        isActive: true,
-      },
-      {
-        pageSlug: "home",
-        position: 5,
-        widgetType: "GRID_4X4",
-        title: "Top Deals on Fashion, Appliances & Tech",
-        config: {
-          categorySlugs: ["fashion", "appliances", "mobiles", "electronics"],
-          limit: 8,
-          viewAllHref: "/search",
-        },
-        isActive: true,
-      },
-    ]);
-  } else {
-    const catWidget = existingWidgets.find((w) => w.widgetType === "CATEGORY_STRIP");
-    if (catWidget) {
-      await db
-        .update(pageWidgets)
-        .set({ config: { categories: categoryData } })
-        .where(eq(pageWidgets.id, catWidget.id));
-    }
-    const heroWidget = existingWidgets.find((w) => w.widgetType === "HERO_CAROUSEL");
-    if (heroWidget) {
-      await db
-        .update(pageWidgets)
-        .set({ config: { banners: heroBanners } })
-        .where(eq(pageWidgets.id, heroWidget.id));
-    }
-    if (!existingWidgets.some((w) => w.widgetType === "GRID_4X4")) {
-      await db.insert(pageWidgets).values({
-        pageSlug: "home",
-        position: 5,
-        widgetType: "GRID_4X4",
-        title: "Top Deals on Fashion, Appliances & Tech",
-        config: {
-          categorySlugs: ["fashion", "appliances", "mobiles", "electronics"],
-          limit: 8,
-          viewAllHref: "/search",
-        },
-        isActive: true,
-      });
-    }
+      { upsert: true }
+    );
   }
 
-  console.info("[db:seed] Seed completed successfully.");
-  await pgPool.end();
+  // 9. ClickHouse OLAP: Baseline Telemetry Events (only when empty)
+  await ensureClickHouseSchema();
+  try {
+    const countRes = await clickhouse.query({
+      query: "SELECT count() AS cnt FROM analytics_events",
+      format: "JSONEachRow",
+    });
+    const rows = (await countRes.json()) as Array<{ cnt: string }>;
+    if (Number(rows[0]?.cnt ?? 0) === 0) {
+      const iphoneVariantId = variantIdsBySku.get("IPH16-BLK-128");
+      const sonyProductId = productIdsBySlug.get("sony-wh-1000xm5");
+      const sonyVariantId = variantIdsBySku.get("SONY-XM5-BLK");
+      const mbaProductId = productIdsBySlug.get("apple-macbook-air-m3");
+
+      await Promise.all([
+        recordAnalyticsEvent({
+          eventType: "PRODUCT_VIEWED",
+          userId: existingCustomer.id,
+          sellerId: sellerA.id,
+          productId: iphoneProductId,
+          variantId: iphoneVariantId,
+        }),
+        recordAnalyticsEvent({
+          eventType: "PRODUCT_VIEWED",
+          userId: existingCustomer.id,
+          sellerId: sellerA.id,
+          productId: mbaProductId,
+          variantId: variantIdsBySku.get("MBA-M3-MID-512"),
+        }),
+        recordAnalyticsEvent({
+          eventType: "PRODUCT_VIEWED",
+          userId: existingCustomer.id,
+          sellerId: sellerB.id,
+          productId: sonyProductId,
+          variantId: sonyVariantId,
+        }),
+        recordAnalyticsEvent({
+          eventType: "SEARCH_PERFORMED",
+          query: "iphone 16",
+        }),
+        recordAnalyticsEvent({
+          eventType: "SEARCH_PERFORMED",
+          query: "macbook air m3",
+        }),
+      ]);
+    }
+  } catch {
+    // Non-fatal if ClickHouse is unavailable
+  }
+
+  // 10. Neo4j Graph DB: Baseline Collaborative-Filtering Graph Edges
+  await ensureNeo4jSchema();
+  const s24ProductId = productIdsBySlug.get("samsung-galaxy-s24-5g");
+  const sonyProductId = productIdsBySlug.get("sony-wh-1000xm5");
+  const mbaProductId = productIdsBySlug.get("apple-macbook-air-m3");
+  const coPurchaseIds = [iphoneProductId, sonyProductId, mbaProductId, s24ProductId].filter(
+    (id): id is string => Boolean(id)
+  );
+  if (coPurchaseIds.length > 0) {
+    await recordPurchaseGraph(
+      existingCustomer.id,
+      "00000000-0000-0000-0000-000000000001",
+      coPurchaseIds
+    );
+  }
+
+  console.info("[db:seed] All polyglot engines seeded successfully.");
+  await closeAllClients();
 }
 
 main().catch(async (err) => {
   console.error("[db:seed] Seed failed:", err);
-  await pgPool.end();
+  await closeAllClients();
   process.exit(1);
 });
