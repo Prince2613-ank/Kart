@@ -1,12 +1,11 @@
 import type {
   ActiveSessionDto,
   AuthSessionResponse,
+  AuthUser,
   CreateOAuthClientResponse,
   OAuthClientDto,
   OAuthScope,
-  PasskeyDto,
 } from "@kart/shared";
-import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4001";
 
@@ -112,6 +111,53 @@ export async function solveAltchaPowBase64(challenge: AltchaChallengePayload): P
   throw new Error("Proof-of-work timeout exceeded");
 }
 
+export async function loginWithPassword(
+  email: string,
+  password: string,
+  altchaPayload?: string
+): Promise<AuthSessionResponse> {
+  const res = await fetch(`${API_URL}/api/v1/auth/password/login`, {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password, deviceId: getDeviceId(), altchaPayload }),
+  });
+  return parseJsonOrThrow(res);
+}
+
+export async function registerWithPassword(
+  name: string,
+  email: string,
+  password: string
+): Promise<AuthSessionResponse> {
+  const res = await fetch(`${API_URL}/api/v1/auth/password/register`, {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name, email, password, deviceId: getDeviceId() }),
+  });
+  return parseJsonOrThrow(res);
+}
+
+export async function setPasswordApi(
+  accessToken: string,
+  newPassword: string,
+  currentPassword?: string
+): Promise<{ message: string; user: AuthUser }> {
+  const res = await fetch(`${API_URL}/api/v1/auth/password/set`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify({
+      newPassword,
+      currentPassword: currentPassword?.trim() ? currentPassword : undefined,
+    }),
+  });
+  return parseJsonOrThrow(res);
+}
+
 export async function sendOtp(
   email: string,
   altchaPayload?: string
@@ -184,68 +230,6 @@ export async function revokeAllSessionsApi(accessToken: string): Promise<void> {
     headers: { Authorization: `Bearer ${accessToken}` },
   });
   await parseJsonOrThrow(res);
-}
-
-export async function fetchPasskeys(accessToken: string): Promise<PasskeyDto[]> {
-  const res = await fetch(`${API_URL}/api/v1/auth/passkeys`, {
-    headers: { Authorization: `Bearer ${accessToken}` },
-  });
-  const data = await parseJsonOrThrow<{ passkeys: PasskeyDto[] }>(res);
-  return data.passkeys;
-}
-
-export async function registerPasskey(
-  accessToken: string,
-  friendlyName?: string
-): Promise<PasskeyDto> {
-  const optRes = await fetch(`${API_URL}/api/v1/auth/passkeys/register/options`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${accessToken}` },
-  });
-  const optionsJSON =
-    await parseJsonOrThrow<Parameters<typeof startRegistration>[0]["optionsJSON"]>(optRes);
-  const attResp = await startRegistration({ optionsJSON });
-
-  const verifyRes = await fetch(`${API_URL}/api/v1/auth/passkeys/register/verify`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${accessToken}`,
-    },
-    body: JSON.stringify({ friendlyName, response: attResp }),
-  });
-  const body = await parseJsonOrThrow<{ passkey: PasskeyDto }>(verifyRes);
-  return body.passkey;
-}
-
-export async function deletePasskeyApi(accessToken: string, passkeyId: string): Promise<void> {
-  const res = await fetch(`${API_URL}/api/v1/auth/passkeys/${passkeyId}`, {
-    method: "DELETE",
-    headers: { Authorization: `Bearer ${accessToken}` },
-  });
-  await parseJsonOrThrow(res);
-}
-
-export async function loginWithPasskey(email?: string): Promise<AuthSessionResponse> {
-  const optRes = await fetch(`${API_URL}/api/v1/auth/passkeys/login/options`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email: email?.trim() ? email.trim() : undefined }),
-  });
-  const { challengeId, options } = await parseJsonOrThrow<{
-    challengeId: string;
-    options: Parameters<typeof startAuthentication>[0]["optionsJSON"];
-  }>(optRes);
-
-  const authResp = await startAuthentication({ optionsJSON: options });
-
-  const verifyRes = await fetch(`${API_URL}/api/v1/auth/passkeys/login/verify`, {
-    method: "POST",
-    credentials: "include",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ challengeId, response: authResp, deviceId: getDeviceId() }),
-  });
-  return parseJsonOrThrow(verifyRes);
 }
 
 export async function fetchOAuthClients(accessToken: string): Promise<OAuthClientDto[]> {
