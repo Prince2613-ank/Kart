@@ -80,6 +80,17 @@ export async function simulateMockPayment(
   return parseOrThrow(res);
 }
 
+export interface OrderListItemDto {
+  id: string;
+  orderNumber: string;
+  status: string;
+  totalPaise: number;
+  createdAt: string;
+  itemCount: number;
+  firstItemTitle: string;
+  invoiceReady: boolean;
+}
+
 export interface OrderDetailDto {
   order: {
     id: string;
@@ -91,6 +102,7 @@ export interface OrderDetailDto {
     totalPaise: number;
     addressSnapshot: Record<string, string>;
     createdAt: string;
+    invoiceReady: boolean;
   };
   items: Array<{
     id: string;
@@ -107,6 +119,14 @@ export interface OrderDetailDto {
   } | null;
 }
 
+export async function fetchOrders(accessToken: string): Promise<OrderListItemDto[]> {
+  const res = await fetch(`${API_URL}/api/v1/orders`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  const data = await parseOrThrow<{ orders: OrderListItemDto[] }>(res);
+  return data.orders;
+}
+
 export async function fetchOrderDetail(
   accessToken: string,
   orderId: string
@@ -115,4 +135,25 @@ export async function fetchOrderDetail(
     headers: { Authorization: `Bearer ${accessToken}` },
   });
   return parseOrThrow<OrderDetailDto>(res);
+}
+
+export async function cancelOrderApi(
+  accessToken: string,
+  orderId: string
+): Promise<OrderDetailDto> {
+  const res = await fetch(`${API_URL}/api/v1/orders/${orderId}/cancel`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  return parseOrThrow<OrderDetailDto>(res);
+}
+
+export async function fetchInvoiceUrlApi(
+  accessToken: string,
+  orderId: string
+): Promise<{ downloadUrl: string; orderNumber: string; expiresInSeconds: number }> {
+  const res = await fetch(`${API_URL}/api/v1/orders/${orderId}/invoice`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  return parseOrThrow(res);
 }

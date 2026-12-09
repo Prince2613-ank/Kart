@@ -20,7 +20,7 @@ export async function healthRoutes(app: FastifyInstance) {
 
   app.get("/api/v1/meta", async () => ({
     name: "Kart E-Commerce API",
-    phase: "Phase 5 — Concurrency-Safe Checkout & Idempotent Payments",
+    phase: "Phase 6 — Async Event Worker, PDF Invoices & Order Tracking",
     architecture: "Modular Monolith (Feature-Group Modules)",
     stack: {
       api: "Fastify + TypeScript",
