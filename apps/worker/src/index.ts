@@ -1,6 +1,7 @@
 import { KART_QUEUE_NAME, type KartJobPayload } from "@kart/shared";
 import { Worker } from "bullmq";
 import { Redis } from "ioredis";
+import { handleExpireUnpaidOrder } from "./handlers/expireUnpaidOrder.js";
 import { handleSendOtpEmail } from "./handlers/sendOtpEmail.js";
 import { handleSyncSearchVariant } from "./handlers/syncSearchVariant.js";
 
@@ -26,6 +27,9 @@ const worker = new Worker<KartJobPayload>(
         break;
       case "SYNC_SEARCH_VARIANT":
         await handleSyncSearchVariant(payload.variantId);
+        break;
+      case "EXPIRE_UNPAID_ORDER":
+        await handleExpireUnpaidOrder(payload.orderId);
         break;
     }
   },

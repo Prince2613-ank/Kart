@@ -6,11 +6,15 @@ import { globalErrorHandler } from "./common/middleware/errorHandler.js";
 import { env } from "./config/env.js";
 import { closeAllClients } from "./lib/clients.js";
 import { closeQueue } from "./lib/queue.js";
+import { addressesRoutes } from "./modules/addresses/addresses.routes.js";
 import { authRoutes } from "./modules/auth/auth.routes.js";
 import { cartRoutes } from "./modules/cart/cart.routes.js";
 import { catalogRoutes } from "./modules/catalog/catalog.routes.js";
+import { checkoutRoutes } from "./modules/checkout/checkout.routes.js";
 import { healthRoutes } from "./modules/health/health.routes.js";
+import { ordersRoutes } from "./modules/orders/orders.routes.js";
 import { pagesRoutes } from "./modules/pages/pages.routes.js";
+import { paymentsRoutes } from "./modules/payments/payments.routes.js";
 import { searchRoutes } from "./modules/search/search.routes.js";
 
 export async function buildServer() {
@@ -46,6 +50,10 @@ export async function buildServer() {
   await app.register(searchRoutes);
   await app.register(catalogRoutes);
   await app.register(cartRoutes);
+  await app.register(addressesRoutes);
+  await app.register(checkoutRoutes);
+  await app.register(paymentsRoutes);
+  await app.register(ordersRoutes);
 
   app.addHook("onClose", async () => {
     await Promise.allSettled([closeQueue(), closeAllClients()]);

@@ -16,6 +16,10 @@ const EnvSchema = z.object({
   JWT_ACCESS_SECRET: z.string().min(16).default("kart_dev_access_secret_change_in_prod_32chars"),
   JWT_REFRESH_SECRET: z.string().min(16).default("kart_dev_refresh_secret_change_in_prod_32chars"),
   COOKIE_SECRET: z.string().min(16).default("kart_dev_cookie_secret_change_in_prod_32chars"),
+  PAYMENT_WEBHOOK_SECRET: z
+    .string()
+    .min(16)
+    .default("kart_dev_webhook_secret_change_in_prod_32chars"),
 });
 
 export type AppEnv = z.infer<typeof EnvSchema>;
