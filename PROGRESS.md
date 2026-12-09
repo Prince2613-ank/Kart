@@ -6,14 +6,15 @@
 
 ## Current Active Task
 
-- **Active Phase:** Phase 4 Complete -> Ready to start **Phase 5 (Concurrency-Safe Checkout & Idempotent Payments)**
-- **Next Branch:** `git checkout -b feat/phase-5-checkout-payments`
-- **Verify Phase 4 Locally:**
+- **Active Phase:** Phase 5 Complete -> Ready to start **Phase 6 (Async Event Worker, PDF Invoices & Order Tracking)**
+- **Next Branch:** `git checkout -b feat/phase-6-worker-orders`
+- **Verify Phase 5 Locally:**
   ```bash
   npm run infra:up
+  npm run test:concurrency --workspace=@kart/api
   npm run dev:api
   npm run dev:web
-  # Open http://localhost:3000 -> click a product -> test variant switch, pincode 560001, Add to Cart & /cart
+  # Open http://localhost:3000 -> Add to Cart -> /checkout -> /mock-pay/[paymentId]
   ```
 
 ---
@@ -59,9 +60,10 @@
 
 ### Phase 5: Concurrency-Safe Checkout & Idempotent Payments
 
-- [ ] Build 4-step Flipkart accordion checkout UI
-- [ ] Build `POST /api/v1/checkout` with `Idempotency-Key`, Valkey lock + Postgres `SELECT ... FOR UPDATE`
-- [ ] Integrate free local Mock Payment Gateway (HMAC webhook signature + COD) + 15-min stock release job
+- [x] Build 4-step Flipkart accordion checkout UI (`/checkout`) + saved/new Delivery Addresses API
+- [x] Build `POST /api/v1/checkout` with `Idempotency-Key`, Valkey lock + Postgres `SELECT ... FOR UPDATE`
+- [x] Build free local Mock Payment Gateway (`/mock-pay/[paymentId]`) + HMAC-SHA256 webhook + 15-min stock release worker
+- [x] Verify 10-parallel-checkout race-condition test (`1` win, `9` `409 Conflict`)
 
 ### Phase 6: Async Event Worker & Order Tracking
 
@@ -89,3 +91,4 @@
 - **2026-12-03:** Completed Phase 2 on `feat/phase-2-sdui-homepage` (MultiWidget shared schemas, `/api/v1/pages/:slug` with Valkey cache-aside, Redux Toolkit store, Embla carousel, Flipkart design system & SSR homepage). Next: commit & merge PR into `develop`, then start Phase 3 (`feat/phase-3-search-cache`).
 - **2026-12-03:** Completed Phase 3 on `feat/phase-3-search-cache` (Meilisearch indexer + CLI + worker sync, `/api/v1/search` & `/suggest` with O(1) versioned Valkey cache, debounced SearchAutocomplete, and URL-synced faceted `/search` PLP). Next: commit & merge PR into `develop`, then start Phase 4 (`feat/phase-4-pdp-cart`).
 - **2026-12-09:** Completed Phase 4 on `feat/phase-4-pdp-cart` (Catalog/Serviceability/Reviews API with Valkey cache-aside, Cart CRUD + guest preview + stock-capped merge, split sticky `/p/[slug]` PDP, and `/cart`). Next: commit & merge PR into `develop`, then start Phase 5 (`feat/phase-5-checkout-payments`).
+- **2026-12-09:** Completed Phase 5 on `feat/phase-5-checkout-payments` (Addresses API, deadlock-free Valkey + `SELECT FOR UPDATE` Checkout, `Idempotency-Key`, HMAC-SHA256 Mock Payment Gateway, 15-min expiry worker, and 10-thread concurrency test). Next: merge Phase 4 & 5 PRs into `develop`, then start Phase 6 (`feat/phase-6-worker-orders`).
