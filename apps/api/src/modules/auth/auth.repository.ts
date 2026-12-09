@@ -1,6 +1,6 @@
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { db } from "../../db/client.js";
-import { oauthClients, sellers, userPasskeys, userSessions, users } from "../../db/schema/index.js";
+import { oauthClients, sellers, userSessions, users } from "../../db/schema/index.js";
 
 export const authRepository = {
   async findUserByEmail(email: string) {
@@ -39,6 +39,32 @@ export const authRepository = {
       .returning();
 
     return created!;
+  },
+
+  async createUserWithPassword(email: string, name: string, passwordHash: string) {
+    const [created] = await db
+      .insert(users)
+      .values({
+        email,
+        name,
+        passwordHash,
+        role: "CUSTOMER",
+      })
+      .returning();
+    return created!;
+  },
+
+  async updateUserPasswordHash(userId: string, passwordHash: string, name?: string) {
+    const [updated] = await db
+      .update(users)
+      .set({
+        passwordHash,
+        ...(name ? { name } : {}),
+        updatedAt: new Date(),
+      })
+      .where(eq(users.id, userId))
+      .returning();
+    return updated ?? null;
   },
 
   async createSession(input: {
@@ -123,54 +149,6 @@ export const authRepository = {
       .set({ revokedAt: new Date() })
       .where(and(eq(userSessions.userId, userId), isNull(userSessions.revokedAt)))
       .returning();
-  },
-
-  async listPasskeys(userId: string) {
-    return db.query.userPasskeys.findMany({
-      where: eq(userPasskeys.userId, userId),
-      orderBy: [desc(userPasskeys.createdAt)],
-    });
-  },
-
-  async listPasskeysByEmail(email: string) {
-    const user = await this.findUserByEmail(email);
-    if (!user) return [];
-    return this.listPasskeys(user.id);
-  },
-
-  async findPasskeyByCredentialId(credentialId: string) {
-    return db.query.userPasskeys.findFirst({
-      where: eq(userPasskeys.credentialId, credentialId),
-    });
-  },
-
-  async createPasskey(input: {
-    userId: string;
-    credentialId: string;
-    publicKey: string;
-    counter: number;
-    deviceType: string;
-    backedUp: boolean;
-    transports: string[];
-    friendlyName: string;
-  }) {
-    const [created] = await db.insert(userPasskeys).values(input).returning();
-    return created!;
-  },
-
-  async updatePasskeyCounter(passkeyId: string, counter: number) {
-    await db
-      .update(userPasskeys)
-      .set({ counter, lastUsedAt: new Date() })
-      .where(eq(userPasskeys.id, passkeyId));
-  },
-
-  async deletePasskey(userId: string, passkeyId: string) {
-    const [deleted] = await db
-      .delete(userPasskeys)
-      .where(and(eq(userPasskeys.id, passkeyId), eq(userPasskeys.userId, userId)))
-      .returning();
-    return deleted ?? null;
   },
 
   async findSellerByUserId(userId: string) {
