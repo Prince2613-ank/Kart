@@ -87,8 +87,9 @@ export * from "./checkout.js";
 export * from "./seller.js";
 export * from "./commerce.js";
 
-export type KartJobPayload =
+export type KartJobPayload = (
   | { type: "SEND_OTP_EMAIL"; email: string; otp: string }
   | { type: "ORDER_CONFIRMED"; orderId: string; userId: string }
   | { type: "SYNC_SEARCH_VARIANT"; variantId: string }
-  | { type: "EXPIRE_UNPAID_ORDER"; orderId: string };
+  | { type: "EXPIRE_UNPAID_ORDER"; orderId: string }
+) & { _traceparent?: string };
