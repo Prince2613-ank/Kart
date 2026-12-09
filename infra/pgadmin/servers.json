@@ -1,0 +1,22 @@
+{
+  "Servers": {
+    "1": {
+      "Name": "Kart PostgreSQL (Docker)",
+      "Group": "Kart Local",
+      "Host": "postgres",
+      "Port": 5432,
+      "MaintenanceDB": "kart_db",
+      "Username": "kart",
+      "SSLMode": "prefer"
+    },
+    "2": {
+      "Name": "Kart PostgreSQL (Localhost 5433)",
+      "Group": "Kart Local",
+      "Host": "host.docker.internal",
+      "Port": 5433,
+      "MaintenanceDB": "kart_db",
+      "Username": "kart",
+      "SSLMode": "prefer"
+    }
+  }
+}
