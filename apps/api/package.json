@@ -22,7 +22,7 @@
     "@aws-sdk/s3-request-presigner": "^3.1187.0",
     "@clickhouse/client": "^1.25.0",
     "@fastify/cookie": "^11.0.2",
-    "@fastify/cors": "^10.0.2",
+    "@fastify/cors": "^11.4.3",
     "@fastify/rate-limit": "^10.3.0",
     "@kart/shared": "*",
     "@opentelemetry/api": "^1.10.0",
