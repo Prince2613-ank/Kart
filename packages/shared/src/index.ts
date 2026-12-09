@@ -81,6 +81,8 @@ export const KART_QUEUE_NAME = "kart-events";
 
 export * from "./widgets.js";
 export * from "./search.js";
+export * from "./catalog.js";
+export * from "./cart.js";
 
 export type KartJobPayload =
   | { type: "SEND_OTP_EMAIL"; email: string; otp: string }

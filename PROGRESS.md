@@ -6,15 +6,14 @@
 
 ## Current Active Task
 
-- **Active Phase:** Phase 3 Complete -> Ready to start **Phase 4 (Product Detail Page, Pincode Check & Cart)**
-- **Next Branch:** `git checkout -b feat/phase-4-pdp-cart`
-- **Verify Phase 3 Locally:**
+- **Active Phase:** Phase 4 Complete -> Ready to start **Phase 5 (Concurrency-Safe Checkout & Idempotent Payments)**
+- **Next Branch:** `git checkout -b feat/phase-5-checkout-payments`
+- **Verify Phase 4 Locally:**
   ```bash
   npm run infra:up
-  npm run search:reindex --workspace=@kart/api
   npm run dev:api
   npm run dev:web
-  # Open http://localhost:3000 -> type "iphne" in search bar -> test /search facets
+  # Open http://localhost:3000 -> click a product -> test variant switch, pincode 560001, Add to Cart & /cart
   ```
 
 ---
@@ -54,8 +53,9 @@
 
 ### Phase 4: Product Detail Page (PDP), Pincode Check & Cart
 
-- [ ] Build PDP (sticky image gallery + zoom, variant matrix selector, pincode serviceability, specs, reviews)
-- [ ] Build Cart API & UI (guest cart merge on login + server-side price recalculation)
+- [x] Build PDP API (`GET /products/:slug`, `GET /serviceability`, `POST /products/:id/reviews`) with Valkey cache-aside
+- [x] Build PDP UI (`/p/[slug]`: sticky image gallery + zoom, variant selector, pincode check, specs, reviews)
+- [x] Build Cart API & UI (`/cart`: guest preview, guest-to-user merge on login, save for later & server-side price totals)
 
 ### Phase 5: Concurrency-Safe Checkout & Idempotent Payments
 
@@ -88,3 +88,4 @@
 - **2026-12-03:** Completed Phase 1 on `feat/phase-1-auth-db` (15-table Drizzle PostgreSQL schema, initial migration + seed, Valkey OTP + BullMQ Mailpit worker, JWT + HttpOnly refresh rotation, RBAC guard, and Web Login Modal). Next: commit & merge `feat/phase-1-auth-db`, then start Phase 2 (`feat/phase-2-sdui-homepage`).
 - **2026-12-03:** Completed Phase 2 on `feat/phase-2-sdui-homepage` (MultiWidget shared schemas, `/api/v1/pages/:slug` with Valkey cache-aside, Redux Toolkit store, Embla carousel, Flipkart design system & SSR homepage). Next: commit & merge PR into `develop`, then start Phase 3 (`feat/phase-3-search-cache`).
 - **2026-12-03:** Completed Phase 3 on `feat/phase-3-search-cache` (Meilisearch indexer + CLI + worker sync, `/api/v1/search` & `/suggest` with O(1) versioned Valkey cache, debounced SearchAutocomplete, and URL-synced faceted `/search` PLP). Next: commit & merge PR into `develop`, then start Phase 4 (`feat/phase-4-pdp-cart`).
+- **2026-12-09:** Completed Phase 4 on `feat/phase-4-pdp-cart` (Catalog/Serviceability/Reviews API with Valkey cache-aside, Cart CRUD + guest preview + stock-capped merge, split sticky `/p/[slug]` PDP, and `/cart`). Next: commit & merge PR into `develop`, then start Phase 5 (`feat/phase-5-checkout-payments`).
