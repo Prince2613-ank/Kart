@@ -110,6 +110,7 @@ export const reviews = pgTable(
     title: varchar("title", { length: 160 }).notNull(),
     comment: text("comment").notNull(),
     isVerifiedPurchase: boolean("is_verified_purchase").notNull().default(false),
+    helpfulCount: integer("helpful_count").notNull().default(0),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [

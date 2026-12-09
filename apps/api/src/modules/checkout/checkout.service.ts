@@ -6,6 +6,7 @@ import { db } from "../../db/client.js";
 import {
   cartItems,
   carts,
+  coupons,
   inventory,
   orderItems,
   orders,
@@ -15,6 +16,7 @@ import {
 import { valkey } from "../../lib/clients.js";
 import { kartQueue } from "../../lib/queue.js";
 import { addressesRepository } from "../addresses/addresses.repository.js";
+import { computeCouponDiscountPaise } from "../commerce/commerce.service.js";
 
 const FREE_DELIVERY_THRESHOLD_PAISE = 49900;
 const DELIVERY_FEE_PAISE = 4000;
@@ -217,11 +219,34 @@ export const checkoutService = {
           subtotalSellingPaise += item.sellingPricePaise * item.quantity;
         }
 
-        const discountPaise = Math.max(0, totalMrpPaise - subtotalSellingPaise);
+        const mrpSavingsPaise = Math.max(0, totalMrpPaise - subtotalSellingPaise);
+        let couponDiscountPaise = 0;
+        const normalizedCoupon = input.couponCode?.trim().toUpperCase() || null;
+
+        if (normalizedCoupon) {
+          const couponRow = await tx.query.coupons.findFirst({
+            where: and(eq(coupons.code, normalizedCoupon), eq(coupons.isActive, true)),
+          });
+          if (!couponRow) {
+            throw AppError.badRequest(`Coupon '${normalizedCoupon}' is invalid or expired`);
+          }
+          if (subtotalSellingPaise < couponRow.minOrderPaise) {
+            throw AppError.badRequest(
+              `Coupon '${normalizedCoupon}' requires a minimum order of ₹${Math.ceil(
+                couponRow.minOrderPaise / 100
+              ).toLocaleString("en-IN")}`
+            );
+          }
+          couponDiscountPaise = computeCouponDiscountPaise(couponRow, subtotalSellingPaise);
+        }
+
+        const discountedSellingPaise = Math.max(0, subtotalSellingPaise - couponDiscountPaise);
+        const discountPaise = mrpSavingsPaise + couponDiscountPaise;
         const deliveryFeePaise =
           subtotalSellingPaise >= FREE_DELIVERY_THRESHOLD_PAISE ? 0 : DELIVERY_FEE_PAISE;
-        const totalPaise = subtotalSellingPaise + deliveryFeePaise;
+        const totalPaise = discountedSellingPaise + deliveryFeePaise;
         const orderStatus = isCod ? ("CONFIRMED" as const) : ("PAYMENT_PENDING" as const);
+        const cleanGstin = input.buyerGstin?.trim() ? input.buyerGstin.trim().toUpperCase() : null;
 
         const [order] = await tx
           .insert(orders)
@@ -244,6 +269,8 @@ export const checkoutService = {
             totalPaise,
             status: orderStatus,
             idempotencyKey,
+            couponCode: normalizedCoupon,
+            buyerGstin: cleanGstin,
           })
           .returning();
 

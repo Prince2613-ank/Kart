@@ -22,6 +22,8 @@ export function FilterSidebar({ brandsFacet, categoriesFacet }: FilterSidebarPro
   const selectedBrands = searchParams.getAll("brand");
   const selectedCategory = searchParams.get("category") ?? "";
   const selectedRating = searchParams.get("rating") ?? "";
+  const selectedDiscount = searchParams.get("minDiscount") ?? "";
+  const inStockOnly = searchParams.get("inStock") === "true";
   const isAssured = searchParams.get("assured") === "true";
   const minPrice = searchParams.get("minPrice") ?? "";
   const maxPrice = searchParams.get("maxPrice") ?? "";
@@ -185,8 +187,46 @@ export function FilterSidebar({ brandsFacet, categoriesFacet }: FilterSidebarPro
         </div>
       </div>
 
-      {/* Kart Assured */}
-      <div className="p-4">
+      {/* Discount */}
+      <div className="border-b border-gray-100 p-4">
+        <h3 className="mb-2 text-xs font-bold uppercase tracking-wide text-gray-600">Discount</h3>
+        <div className="space-y-2">
+          {["30", "20", "10"].map((pct) => (
+            <label key={pct} className="flex cursor-pointer items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={selectedDiscount === pct}
+                onChange={() =>
+                  pushParams((p) => {
+                    if (selectedDiscount === pct) p.delete("minDiscount");
+                    else p.set("minDiscount", pct);
+                  })
+                }
+                className="h-3.5 w-3.5 accent-kart-blue"
+              />
+              <span className="text-gray-700">{pct}% or more</span>
+            </label>
+          ))}
+        </div>
+      </div>
+
+      {/* Availability & Kart Assured */}
+      <div className="space-y-2.5 p-4">
+        <label className="flex cursor-pointer items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={inStockOnly}
+            onChange={() =>
+              pushParams((p) => {
+                if (inStockOnly) p.delete("inStock");
+                else p.set("inStock", "true");
+              })
+            }
+            className="h-3.5 w-3.5 accent-kart-blue"
+          />
+          <span className="text-gray-700">Exclude Out of Stock</span>
+        </label>
+
         <label className="flex cursor-pointer items-center gap-2 text-sm">
           <input
             type="checkbox"

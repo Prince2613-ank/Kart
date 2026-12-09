@@ -2,6 +2,7 @@ import {
   AdvanceSellerOrderStatusSchema,
   CreateSellerProductRequestSchema,
   PresignUploadRequestSchema,
+  ProcessReturnRequestSchema,
   UpdateSellerVariantRequestSchema,
 } from "@kart/shared";
 import type { FastifyInstance } from "fastify";
@@ -74,6 +75,16 @@ export async function sellerRoutes(app: FastifyInstance) {
         orderItemId,
         body
       );
+    }
+  );
+
+  app.post(
+    "/api/v1/seller/orders/:orderItemId/refund",
+    { preHandler: [sellerGuard] },
+    async (req) => {
+      const { orderItemId } = OrderItemParamsSchema.parse(req.params);
+      const body = ProcessReturnRequestSchema.parse(req.body);
+      return sellerService.processReturn(req.authUser!.id, req.authUser!.role, orderItemId, body);
     }
   );
 }

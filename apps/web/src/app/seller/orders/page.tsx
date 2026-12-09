@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useSelector } from "react-redux";
 import { SellerShell } from "@/components/seller/SellerShell";
+import { processSellerReturnApi } from "@/lib/commerceClient";
 import { formatPaiseToInr } from "@/lib/formatPrice";
 import { advanceSellerOrderStatus, fetchSellerOrders } from "@/lib/sellerClient";
 import type { RootState } from "@/store/store";
@@ -64,6 +65,30 @@ export default function SellerOrdersPage() {
       await loadOrders();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to update fulfillment status");
+    } finally {
+      setBusyItemId(null);
+    }
+  }
+
+  async function handleProcessReturn(
+    orderItemId: string,
+    orderNumber: string,
+    action: "APPROVE" | "REJECT"
+  ) {
+    if (!accessToken) return;
+    setBusyItemId(orderItemId);
+    setError(null);
+    setMessage(null);
+    try {
+      await processSellerReturnApi(accessToken, orderItemId, action);
+      setMessage(
+        action === "APPROVE"
+          ? `Refund approved for #${orderNumber} & stock restored.`
+          : `Return rejected for #${orderNumber}.`
+      );
+      await loadOrders();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to process return");
     } finally {
       setBusyItemId(null);
     }
@@ -172,6 +197,38 @@ export default function SellerOrdersPage() {
                           >
                             Track <ExternalLink className="h-3 w-3" />
                           </Link>
+                          {row.itemStatus === "RETURN_REQUESTED" && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={busyItemId === row.orderItemId}
+                                onClick={() =>
+                                  void handleProcessReturn(
+                                    row.orderItemId,
+                                    row.orderNumber,
+                                    "APPROVE"
+                                  )
+                                }
+                                className="rounded-sm bg-kart-green px-2.5 py-1 text-[11px] font-bold text-white hover:opacity-90 disabled:opacity-60"
+                              >
+                                Approve Refund
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyItemId === row.orderItemId}
+                                onClick={() =>
+                                  void handleProcessReturn(
+                                    row.orderItemId,
+                                    row.orderNumber,
+                                    "REJECT"
+                                  )
+                                }
+                                className="rounded-sm border border-red-300 px-2.5 py-1 text-[11px] font-bold text-red-600 hover:bg-red-50 disabled:opacity-60"
+                              >
+                                Reject
+                              </button>
+                            </>
+                          )}
                           {action && (
                             <button
                               type="button"

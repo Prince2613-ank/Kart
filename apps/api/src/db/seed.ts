@@ -1,11 +1,14 @@
+import { eq } from "drizzle-orm";
 import { pgPool } from "../lib/clients.js";
 import { db } from "./client.js";
 import {
   addresses,
   categories,
+  coupons,
   inventory,
   pageWidgets,
   pincodeServiceability,
+  productQuestions,
   products,
   productVariants,
   reviews,
@@ -109,13 +112,46 @@ async function main() {
 
   // 4. Categories
   const categoryData = [
-    { name: "Mobiles", slug: "mobiles", displayOrder: 1 },
-    { name: "Laptops", slug: "laptops", displayOrder: 2 },
-    { name: "Electronics", slug: "electronics", displayOrder: 3 },
-    { name: "Fashion", slug: "fashion", displayOrder: 4 },
-    { name: "Home & Appliances", slug: "appliances", displayOrder: 5 },
+    {
+      name: "Mobiles",
+      slug: "mobiles",
+      imageUrl: "/images/categories/mobiles.jpg",
+      displayOrder: 1,
+    },
+    {
+      name: "Laptops",
+      slug: "laptops",
+      imageUrl: "/images/categories/laptops.jpg",
+      displayOrder: 2,
+    },
+    {
+      name: "Electronics",
+      slug: "electronics",
+      imageUrl: "/images/categories/electronics.jpg",
+      displayOrder: 3,
+    },
+    {
+      name: "Fashion",
+      slug: "fashion",
+      imageUrl: "/images/categories/fashion.jpg",
+      displayOrder: 4,
+    },
+    {
+      name: "Home & Appliances",
+      slug: "appliances",
+      imageUrl: "/images/categories/appliances.png",
+      displayOrder: 5,
+    },
   ];
-  await db.insert(categories).values(categoryData).onConflictDoNothing({ target: categories.slug });
+  for (const cat of categoryData) {
+    await db
+      .insert(categories)
+      .values(cat)
+      .onConflictDoUpdate({
+        target: categories.slug,
+        set: { name: cat.name, imageUrl: cat.imageUrl, displayOrder: cat.displayOrder },
+      });
+  }
   const allCategories = await db.select().from(categories);
   const catMap = new Map(allCategories.map((c) => [c.slug, c.id]));
 
@@ -139,6 +175,7 @@ async function main() {
       sellingPricePaise: number;
       stock: number;
       sellerId: string;
+      images: string[];
     }>;
   }> = [
     {
@@ -170,6 +207,7 @@ async function main() {
           sellingPricePaise: 6999900,
           stock: 25,
           sellerId: sellerA.id,
+          images: ["/images/products/iph16-blk.jpg", "/images/products/iph16-blu.jpg"],
         },
         {
           sku: "IPH16-BLU-256",
@@ -180,6 +218,7 @@ async function main() {
           sellingPricePaise: 7999900,
           stock: 15,
           sellerId: sellerA.id,
+          images: ["/images/products/iph16-blu.jpg", "/images/products/iph16-blk.jpg"],
         },
       ],
     },
@@ -211,6 +250,7 @@ async function main() {
           sellingPricePaise: 6299900,
           stock: 20,
           sellerId: sellerB.id,
+          images: ["/images/products/s24-onyx.jpg"],
         },
       ],
     },
@@ -242,6 +282,7 @@ async function main() {
           sellingPricePaise: 2199900,
           stock: 40,
           sellerId: sellerA.id,
+          images: ["/images/products/nth2a-blk.jpg", "/images/products/nth2a-wht.jpg"],
         },
         {
           sku: "NTH2A-WHT-256",
@@ -252,6 +293,7 @@ async function main() {
           sellingPricePaise: 2399900,
           stock: 1, // Ideal for Phase 5 concurrency race-condition testing!
           sellerId: sellerA.id,
+          images: ["/images/products/nth2a-wht.jpg", "/images/products/nth2a-blk.jpg"],
         },
       ],
     },
@@ -283,6 +325,7 @@ async function main() {
           sellingPricePaise: 11499000,
           stock: 10,
           sellerId: sellerA.id,
+          images: ["/images/products/mba-m3.jpg", "/images/products/mba-m3-angle2.jpg"],
         },
       ],
     },
@@ -312,6 +355,7 @@ async function main() {
           sellingPricePaise: 2499000,
           stock: 18,
           sellerId: sellerB.id,
+          images: ["/images/products/sony-xm5.jpg"],
         },
       ],
     },
@@ -337,6 +381,7 @@ async function main() {
           sellingPricePaise: 599900,
           stock: 30,
           sellerId: sellerB.id,
+          images: ["/images/products/puma-vn.jpg"],
         },
       ],
     },
@@ -362,6 +407,7 @@ async function main() {
           sellingPricePaise: 2899000,
           stock: 8,
           sellerId: sellerA.id,
+          images: ["/images/products/lg-wm.jpg"],
         },
       ],
     },
@@ -404,10 +450,13 @@ async function main() {
           attributes: v.attributes,
           mrpPaise: v.mrpPaise,
           sellingPricePaise: v.sellingPricePaise,
-          images: [`https://placehold.co/600x600/png?text=${encodeURIComponent(v.sku)}`],
+          images: v.images,
           isActive: true,
         })
-        .onConflictDoNothing({ target: productVariants.sku });
+        .onConflictDoUpdate({
+          target: productVariants.sku,
+          set: { images: v.images },
+        });
 
       const variantRow = await db.query.productVariants.findFirst({
         where: (pv, { eq }) => eq(pv.sku, v.sku),
@@ -489,9 +538,92 @@ async function main() {
     ])
     .onConflictDoNothing({ target: pincodeServiceability.pincode });
 
+  // 7b. Coupons & Customer Q&A
+  await db
+    .insert(coupons)
+    .values([
+      {
+        code: "KART10",
+        title: "10% Instant Coupon",
+        description: "Save 10% up to ₹2,000 on orders ₹999 or above",
+        discountType: "PERCENT",
+        discountValue: 10,
+        maxDiscountPaise: 200000,
+        minOrderPaise: 99900,
+        isActive: true,
+      },
+      {
+        code: "FESTIVE500",
+        title: "Flat ₹500 Festive Off",
+        description: "Flat ₹500 instant savings on orders ₹4,999+",
+        discountType: "FLAT",
+        discountValue: 50000,
+        maxDiscountPaise: 50000,
+        minOrderPaise: 499900,
+        isActive: true,
+      },
+      {
+        code: "PLUS250",
+        title: "Kart Plus Member ₹250 Off",
+        description: "Flat ₹250 off on orders ₹1,999+",
+        discountType: "FLAT",
+        discountValue: 25000,
+        maxDiscountPaise: 25000,
+        minOrderPaise: 199900,
+        isActive: true,
+      },
+    ])
+    .onConflictDoNothing({ target: coupons.code });
+
+  if (iphoneProduct) {
+    const existingQa = await db.query.productQuestions.findMany({
+      where: (q, { eq: qEq }) => qEq(q.productId, iphoneProduct.id),
+    });
+    if (existingQa.length === 0) {
+      await db.insert(productQuestions).values([
+        {
+          productId: iphoneProduct.id,
+          userId: existingCustomer.id,
+          question: "Does it support 5G dual SIM with Jio and Airtel in India?",
+          answer: "Yes, it supports Dual SIM (1 Nano SIM + 1 eSIM) on all Indian 5G bands.",
+          answeredByName: "RetailNet Official",
+          helpfulCount: 19,
+          answeredAt: new Date(),
+        },
+        {
+          productId: iphoneProduct.id,
+          userId: existingCustomer.id,
+          question: "Is a USB-C power adapter included inside the box?",
+          answer:
+            "Inside the box you get the handset, USB-C woven charge cable (1m), and documentation. Power adapter is sold separately.",
+          answeredByName: "RetailNet Official",
+          helpfulCount: 12,
+          answeredAt: new Date(),
+        },
+      ]);
+    }
+  }
+
   // 8. Server-Driven UI (MultiWidget) Homepage Config
+  const heroBanners = [
+    {
+      title: "iPhone 16 Festive Offer",
+      subtitle: "Starting ₹69,999 with Instant Bank Discount",
+      href: "/search?q=iphone",
+      bg: "#2874F0",
+      imageUrl: "/images/banners/big-saving-days.png",
+    },
+    {
+      title: "Best of Electronics & Audio",
+      subtitle: "Up to 40% Off on Sony, Apple & More",
+      href: "/search?category=electronics",
+      bg: "#172337",
+      imageUrl: "/images/banners/electronics-sale.png",
+    },
+  ];
+
   const existingWidgets = await db.query.pageWidgets.findMany({
-    where: (w, { eq }) => eq(w.pageSlug, "home"),
+    where: (w, { eq: wEq }) => wEq(w.pageSlug, "home"),
   });
   if (existingWidgets.length === 0) {
     await db.insert(pageWidgets).values([
@@ -511,20 +643,7 @@ async function main() {
         widgetType: "HERO_CAROUSEL",
         title: "Big Saving Days",
         config: {
-          banners: [
-            {
-              title: "iPhone 16 Festive Offer",
-              subtitle: "Starting ₹69,999 with Instant Bank Discount",
-              href: "/search?q=iphone",
-              bg: "#2874F0",
-            },
-            {
-              title: "Best of Electronics & Audio",
-              subtitle: "Up to 40% Off on Sony, Apple & More",
-              href: "/search?category=electronics",
-              bg: "#172337",
-            },
-          ],
+          banners: heroBanners,
         },
         isActive: true,
       },
@@ -545,7 +664,7 @@ async function main() {
         widgetType: "BANK_OFFER_STRIP",
         title: "Bank Offers",
         config: {
-          text: "10% Instant Discount on HDFC & Axis Bank Credit Cards | No Cost EMI Available",
+          text: "10% Instant Discount on HDFC & Axis Bank Credit Cards | Use code KART10 at Checkout",
         },
         isActive: true,
       },
@@ -562,19 +681,35 @@ async function main() {
         isActive: true,
       },
     ]);
-  } else if (!existingWidgets.some((w) => w.widgetType === "GRID_4X4")) {
-    await db.insert(pageWidgets).values({
-      pageSlug: "home",
-      position: 5,
-      widgetType: "GRID_4X4",
-      title: "Top Deals on Fashion, Appliances & Tech",
-      config: {
-        categorySlugs: ["fashion", "appliances", "mobiles", "electronics"],
-        limit: 8,
-        viewAllHref: "/search",
-      },
-      isActive: true,
-    });
+  } else {
+    const catWidget = existingWidgets.find((w) => w.widgetType === "CATEGORY_STRIP");
+    if (catWidget) {
+      await db
+        .update(pageWidgets)
+        .set({ config: { categories: categoryData } })
+        .where(eq(pageWidgets.id, catWidget.id));
+    }
+    const heroWidget = existingWidgets.find((w) => w.widgetType === "HERO_CAROUSEL");
+    if (heroWidget) {
+      await db
+        .update(pageWidgets)
+        .set({ config: { banners: heroBanners } })
+        .where(eq(pageWidgets.id, heroWidget.id));
+    }
+    if (!existingWidgets.some((w) => w.widgetType === "GRID_4X4")) {
+      await db.insert(pageWidgets).values({
+        pageSlug: "home",
+        position: 5,
+        widgetType: "GRID_4X4",
+        title: "Top Deals on Fashion, Appliances & Tech",
+        config: {
+          categorySlugs: ["fashion", "appliances", "mobiles", "electronics"],
+          limit: 8,
+          viewAllHref: "/search",
+        },
+        isActive: true,
+      });
+    }
   }
 
   console.info("[db:seed] Seed completed successfully.");
