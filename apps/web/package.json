@@ -12,6 +12,8 @@
   "dependencies": {
     "@kart/shared": "*",
     "@reduxjs/toolkit": "^2.16.0",
+    "@simplewebauthn/browser": "^14.2.0",
+    "altcha-lib": "^2.10.0",
     "embla-carousel-react": "^8.6.0",
     "lucide-react": "^1.86.0",
     "next": "^15.2.0",

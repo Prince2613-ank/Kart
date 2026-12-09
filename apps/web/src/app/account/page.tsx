@@ -1,11 +1,29 @@
 "use client";
 
-import type { AddressDto, CouponDto } from "@kart/shared";
-import { Check, MapPin, Plus, Tag, Trash2, User } from "lucide-react";
+import type { ActiveSessionDto, AddressDto, CouponDto, PasskeyDto } from "@kart/shared";
+import {
+  Check,
+  Fingerprint,
+  Laptop,
+  MapPin,
+  Plus,
+  ShieldCheck,
+  Tag,
+  Trash2,
+  User,
+} from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { Footer } from "@/components/layout/Footer";
 import { StorefrontHeader } from "@/components/layout/StorefrontHeader";
+import {
+  deletePasskeyApi,
+  fetchPasskeys,
+  fetchSessions,
+  registerPasskey,
+  revokeAllSessionsApi,
+  revokeSessionApi,
+} from "@/lib/authClient";
 import { createAddress, fetchAddresses } from "@/lib/checkoutClient";
 import {
   deleteAddressApi,
@@ -14,7 +32,7 @@ import {
   updateProfileApi,
 } from "@/lib/commerceClient";
 import { formatPaiseToInr } from "@/lib/formatPrice";
-import { setSession } from "@/store/slices/authSlice";
+import { clearSession, setSession } from "@/store/slices/authSlice";
 import type { RootState } from "@/store/store";
 
 export default function AccountPage() {
@@ -25,6 +43,9 @@ export default function AccountPage() {
   const [phone, setPhone] = useState("");
   const [addresses, setAddresses] = useState<AddressDto[]>([]);
   const [coupons, setCoupons] = useState<CouponDto[]>([]);
+  const [sessions, setSessions] = useState<ActiveSessionDto[]>([]);
+  const [passkeys, setPasskeys] = useState<PasskeyDto[]>([]);
+  const [passkeyName, setPasskeyName] = useState("My Laptop Passkey");
   const [showAdd, setShowAdd] = useState(false);
 
   const [addrFullName, setAddrFullName] = useState("");
@@ -43,8 +64,14 @@ export default function AccountPage() {
       const couponList = await fetchCouponsApi();
       setCoupons(couponList);
       if (accessToken) {
-        const addrList = await fetchAddresses(accessToken);
+        const [addrList, sessionList, passkeyList] = await Promise.all([
+          fetchAddresses(accessToken),
+          fetchSessions(accessToken),
+          fetchPasskeys(accessToken),
+        ]);
         setAddresses(addrList);
+        setSessions(sessionList);
+        setPasskeys(passkeyList);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load account data");
@@ -121,6 +148,55 @@ export default function AccountPage() {
       setAddresses((prev) => prev.filter((a) => a.id !== addressId));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to delete address");
+    }
+  }
+
+  async function handleAddPasskey() {
+    if (!accessToken) return;
+    setError(null);
+    setMessage(null);
+    try {
+      const created = await registerPasskey(accessToken, passkeyName);
+      setPasskeys((prev) => [created, ...prev]);
+      setMessage(`Passkey "${created.friendlyName}" registered for biometric sign-in.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Passkey registration cancelled");
+    }
+  }
+
+  async function handleRemovePasskey(passkeyId: string) {
+    if (!accessToken) return;
+    try {
+      await deletePasskeyApi(accessToken, passkeyId);
+      setPasskeys((prev) => prev.filter((p) => p.id !== passkeyId));
+      setMessage("Passkey removed.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to remove passkey");
+    }
+  }
+
+  async function handleRevokeSession(sessionId: string, isCurrent: boolean) {
+    if (!accessToken) return;
+    try {
+      await revokeSessionApi(accessToken, sessionId);
+      if (isCurrent) {
+        dispatch(clearSession());
+        return;
+      }
+      setSessions((prev) => prev.filter((s) => s.id !== sessionId));
+      setMessage("Device session signed out remotely.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to revoke session");
+    }
+  }
+
+  async function handleRevokeAllSessions() {
+    if (!accessToken) return;
+    try {
+      await revokeAllSessionsApi(accessToken);
+      dispatch(clearSession());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to sign out all devices");
     }
   }
 
@@ -324,8 +400,110 @@ export default function AccountPage() {
               </div>
             </section>
 
-            {/* Available Coupons */}
-            <aside className="lg:col-span-5">
+            {/* Security, Passkeys, Devices & Available Coupons */}
+            <aside className="space-y-5 lg:col-span-5">
+              {/* Passkeys */}
+              <div className="rounded-sm border border-gray-200 bg-white p-5 shadow-sm">
+                <h2 className="mb-2 flex items-center gap-2 text-base font-bold text-gray-900">
+                  <Fingerprint className="h-4 w-4 text-kart-blue" />
+                  Passkeys &amp; Biometric Login ({passkeys.length})
+                </h2>
+                <p className="mb-3 text-[11px] text-gray-500">
+                  Sign in instantly using Windows Hello, Touch ID, or Security Keys without waiting
+                  for OTP emails.
+                </p>
+                <div className="mb-3 flex gap-2">
+                  <input
+                    value={passkeyName}
+                    onChange={(e) => setPasskeyName(e.target.value)}
+                    placeholder="Device nickname"
+                    className="flex-1 rounded-sm border border-gray-300 px-2.5 py-1.5 text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleAddPasskey()}
+                    className="shrink-0 rounded-sm bg-kart-blue px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700"
+                  >
+                    + Add Passkey
+                  </button>
+                </div>
+                <div className="space-y-2">
+                  {passkeys.map((pk) => (
+                    <div
+                      key={pk.id}
+                      className="flex items-center justify-between rounded-sm border border-gray-200 px-3 py-2 text-xs"
+                    >
+                      <div>
+                        <p className="font-semibold text-gray-900">{pk.friendlyName}</p>
+                        <p className="text-[11px] text-gray-500">
+                          {pk.deviceType} {pk.backedUp ? "• Synced" : ""}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleRemovePasskey(pk.id)}
+                        className="text-gray-400 hover:text-red-600"
+                        title="Remove Passkey"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Active Devices & Sessions */}
+              <div className="rounded-sm border border-gray-200 bg-white p-5 shadow-sm">
+                <div className="mb-3 flex items-center justify-between gap-2">
+                  <h2 className="flex items-center gap-2 text-base font-bold text-gray-900">
+                    <ShieldCheck className="h-4 w-4 text-kart-green" />
+                    Active Devices ({sessions.length})
+                  </h2>
+                  {sessions.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => void handleRevokeAllSessions()}
+                      className="text-[11px] font-bold text-red-600 hover:underline"
+                    >
+                      Sign Out All
+                    </button>
+                  )}
+                </div>
+                <div className="space-y-2">
+                  {sessions.map((s) => (
+                    <div
+                      key={s.id}
+                      className="flex items-center justify-between gap-2 rounded-sm border border-gray-200 px-3 py-2 text-xs"
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <Laptop className="h-4 w-4 shrink-0 text-gray-500" />
+                        <div>
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-semibold text-gray-900">{s.deviceLabel}</span>
+                            {s.isCurrent && (
+                              <span className="rounded-sm bg-green-100 px-1.5 py-0.5 text-[10px] font-bold text-kart-green">
+                                This Device
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-gray-500">
+                            IP: {s.ipAddress ?? "unknown"} • Active{" "}
+                            {new Date(s.lastSeenAt).toLocaleString()}
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleRevokeSession(s.id, s.isCurrent)}
+                        className="shrink-0 text-[11px] font-bold text-red-600 hover:underline"
+                      >
+                        Revoke
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
               <div className="rounded-sm border border-gray-200 bg-white p-5 shadow-sm">
                 <h2 className="mb-3 flex items-center gap-2 text-base font-bold text-gray-900">
                   <Tag className="h-4 w-4 text-kart-green" />

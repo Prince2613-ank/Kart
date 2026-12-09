@@ -49,6 +49,8 @@ export type HealthResponse = z.infer<typeof HealthResponseSchema>;
 
 export const SendOtpRequestSchema = z.object({
   email: z.string().trim().toLowerCase().email("Enter a valid email address"),
+  deviceId: z.string().trim().max(128).optional(),
+  altchaPayload: z.string().min(8).optional(),
 });
 export type SendOtpRequest = z.infer<typeof SendOtpRequestSchema>;
 
@@ -59,6 +61,7 @@ export const VerifyOtpRequestSchema = z.object({
     .trim()
     .regex(/^\d{6}$/, "OTP must be 6 digits"),
   name: z.string().trim().min(2).max(80).optional(),
+  deviceId: z.string().trim().max(128).optional(),
 });
 export type VerifyOtpRequest = z.infer<typeof VerifyOtpRequestSchema>;
 
@@ -79,6 +82,7 @@ export type AuthSessionResponse = z.infer<typeof AuthSessionResponseSchema>;
 
 export const KART_QUEUE_NAME = "kart-events";
 
+export * from "./auth.js";
 export * from "./widgets.js";
 export * from "./search.js";
 export * from "./catalog.js";

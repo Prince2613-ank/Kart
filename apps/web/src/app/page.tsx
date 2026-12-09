@@ -4,7 +4,8 @@ import { StorefrontHeader } from "@/components/layout/StorefrontHeader";
 import { RecentlyViewedStrip } from "@/components/widgets/RecentlyViewedStrip";
 import { WidgetRenderer } from "@/components/widgets/WidgetRenderer";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4001";
+const API_URL =
+  process.env.INTERNAL_API_URL ?? process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4001";
 
 async function fetchHomePage(): Promise<PagePayload | null> {
   try {

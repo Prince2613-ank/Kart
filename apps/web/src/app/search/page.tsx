@@ -7,7 +7,8 @@ import { FilterSidebar } from "@/components/search/FilterSidebar";
 import { SortBar } from "@/components/search/SortBar";
 import { ProductTile } from "@/components/widgets/ProductTile";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4001";
+const API_URL =
+  process.env.INTERNAL_API_URL ?? process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4001";
 
 type RawSearchParams = Record<string, string | string[] | undefined>;
 

@@ -15,6 +15,13 @@
       "when": 1796807847454,
       "tag": "0001_aspiring_black_knight",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796814562032,
+      "tag": "0002_left_hitman",
+      "breakpoints": true
     }
   ]
 }

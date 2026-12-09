@@ -1,9 +1,16 @@
 "use client";
 
 import type { AuthSessionResponse } from "@kart/shared";
-import { X } from "lucide-react";
+import { Fingerprint, ShieldCheck, X } from "lucide-react";
 import { useState } from "react";
-import { sendOtp, verifyOtp } from "@/lib/authClient";
+import {
+  loginWithPasskey,
+  sendOtp,
+  solveAltchaPowBase64,
+  StepUpChallengeError,
+  verifyOtp,
+  type AltchaChallengePayload,
+} from "@/lib/authClient";
 
 interface LoginModalProps {
   open: boolean;
@@ -19,6 +26,7 @@ export function LoginModal({ open, onClose, onSuccess }: LoginModalProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+  const [stepUpChallenge, setStepUpChallenge] = useState<AltchaChallengePayload | null>(null);
 
   if (!open) return null;
 
@@ -29,10 +37,48 @@ export function LoginModal({ open, onClose, onSuccess }: LoginModalProps) {
     setInfo(null);
     try {
       const res = await sendOtp(email);
+      setStepUpChallenge(null);
       setInfo(`${res.message}. Check Mailpit at http://localhost:8025`);
       setStep("OTP");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to send OTP");
+      if (err instanceof StepUpChallengeError) {
+        setStepUpChallenge(err.challenge);
+        setError("High OTP velocity detected — complete instant Altcha Proof-of-Work below.");
+      } else {
+        setError(err instanceof Error ? err.message : "Failed to send OTP");
+      }
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleSolveStepUp() {
+    if (!stepUpChallenge) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const powPayload = await solveAltchaPowBase64(stepUpChallenge);
+      const res = await sendOtp(email, powPayload);
+      setStepUpChallenge(null);
+      setInfo(`${res.message}. Verified via Altcha PoW.`);
+      setStep("OTP");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Security challenge failed");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handlePasskeyLogin() {
+    setLoading(true);
+    setError(null);
+    try {
+      const session = await loginWithPasskey(email);
+      onSuccess(session);
+      setStep("EMAIL");
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Passkey login cancelled or unavailable");
     } finally {
       setLoading(false);
     }
@@ -104,6 +150,25 @@ export function LoginModal({ open, onClose, onSuccess }: LoginModalProps) {
 
               {error && <p className="text-xs font-medium text-red-600">{error}</p>}
 
+              {stepUpChallenge && (
+                <div className="rounded-sm border border-amber-200 bg-amber-50 p-3 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5 font-semibold text-amber-900">
+                      <ShieldCheck className="h-4 w-4 text-amber-700" />
+                      Altcha Proof-of-Work Required
+                    </span>
+                    <button
+                      type="button"
+                      disabled={loading}
+                      onClick={() => void handleSolveStepUp()}
+                      className="rounded-sm bg-kart-blue px-3 py-1 font-bold text-white hover:bg-blue-700 disabled:opacity-60"
+                    >
+                      Verify &amp; Send OTP
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <p className="text-[11px] text-gray-500">
                 By continuing, you agree to Kart&apos;s Terms of Use and Privacy Policy.
               </p>
@@ -114,6 +179,22 @@ export function LoginModal({ open, onClose, onSuccess }: LoginModalProps) {
                 className="w-full rounded-sm bg-kart-orange py-3 text-sm font-semibold text-white shadow-sm hover:opacity-95 disabled:opacity-60"
               >
                 {loading ? "Sending OTP..." : "Request OTP"}
+              </button>
+
+              <div className="relative flex items-center py-1">
+                <div className="flex-grow border-t border-gray-200" />
+                <span className="mx-2 text-[11px] font-medium uppercase text-gray-400">or</span>
+                <div className="flex-grow border-t border-gray-200" />
+              </div>
+
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => void handlePasskeyLogin()}
+                className="flex w-full items-center justify-center gap-2 rounded-sm border border-gray-300 bg-white py-2.5 text-xs font-bold text-gray-800 shadow-2xs hover:bg-gray-50 disabled:opacity-60"
+              >
+                <Fingerprint className="h-4 w-4 text-kart-blue" />
+                Sign in with Passkey / Biometrics
               </button>
             </form>
           ) : (
