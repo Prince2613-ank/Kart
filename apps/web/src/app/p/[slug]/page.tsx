@@ -1,14 +1,18 @@
 import type { ProductDetailResponse } from "@kart/shared";
-import { ShieldCheck, Star, Tag } from "lucide-react";
+import { RotateCcw, ShieldCheck, Star, Tag, Truck } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Footer } from "@/components/layout/Footer";
 import { StorefrontHeader } from "@/components/layout/StorefrontHeader";
 import { ImageGallery } from "@/components/pdp/ImageGallery";
+import { PdpTracker } from "@/components/pdp/PdpTracker";
 import { PincodeChecker } from "@/components/pdp/PincodeChecker";
+import { ProductQuestionsSection } from "@/components/pdp/ProductQuestionsSection";
 import { ReviewsSection } from "@/components/pdp/ReviewsSection";
 import { SpecsTable } from "@/components/pdp/SpecsTable";
 import { VariantSelector } from "@/components/pdp/VariantSelector";
+import { ProductTile } from "@/components/widgets/ProductTile";
+import { RecentlyViewedStrip } from "@/components/widgets/RecentlyViewedStrip";
 import { formatPaiseToInr } from "@/lib/formatPrice";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4001";
@@ -33,11 +37,40 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
     notFound();
   }
 
-  const { product, activeVariant, variants, attributeOptions, offers, reviews } = data;
+  const {
+    product,
+    activeVariant,
+    variants,
+    attributeOptions,
+    offers,
+    reviews,
+    questions = [],
+    similarProducts = [],
+  } = data;
+
+  const monthlyEmiPaise = Math.max(100, Math.round(activeVariant.sellingPricePaise / 12));
 
   return (
     <div className="flex min-h-screen flex-col bg-kart-bg">
       <StorefrontHeader />
+      <PdpTracker
+        item={{
+          variantId: activeVariant.variantId,
+          productId: product.id,
+          title: activeVariant.title,
+          slug: activeVariant.slug,
+          brand: product.brand,
+          categorySlug: product.category.slug,
+          mrpPaise: activeVariant.mrpPaise,
+          sellingPricePaise: activeVariant.sellingPricePaise,
+          discountPercent: activeVariant.discountPercent,
+          imageUrl: activeVariant.images[0] ?? "/images/products/iph16-blk.jpg",
+          ratingAvg: product.ratingAvg,
+          ratingCount: product.ratingCount,
+          isAssured: product.isAssured,
+          inStock: activeVariant.inStock,
+        }}
+      />
 
       <main className="mx-auto w-full max-w-7xl flex-1 px-3 py-4 sm:px-4">
         {/* Breadcrumbs */}
@@ -125,6 +158,30 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
               ) : (
                 <p className="mt-1 text-xs font-bold text-red-600">Currently Out of Stock</p>
               )}
+
+              {activeVariant.sellingPricePaise >= 300000 && (
+                <p className="mt-1 text-xs text-gray-600">
+                  No Cost EMI starting from{" "}
+                  <strong className="text-gray-900">{formatPaiseToInr(monthlyEmiPaise)}/mo</strong>{" "}
+                  • Earn up to 50 Kart SuperCoins
+                </p>
+              )}
+            </div>
+
+            {/* Trust Highlights Strip */}
+            <div className="grid grid-cols-3 gap-2 rounded-sm border border-gray-100 bg-gray-50 p-2.5 text-center text-[11px] text-gray-700">
+              <div className="flex flex-col items-center gap-1">
+                <RotateCcw className="h-4 w-4 text-kart-blue" />
+                <span>7 Days Replacement</span>
+              </div>
+              <div className="flex flex-col items-center gap-1">
+                <Truck className="h-4 w-4 text-kart-blue" />
+                <span>Free Express Delivery</span>
+              </div>
+              <div className="flex flex-col items-center gap-1">
+                <ShieldCheck className="h-4 w-4 text-kart-blue" />
+                <span>GST Tax Invoice</span>
+              </div>
             </div>
 
             {/* Offers */}
@@ -195,7 +252,27 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
               ratingCount={product.ratingCount}
               initialReviews={reviews}
             />
+
+            {/* Customer Questions & Answers */}
+            <ProductQuestionsSection productId={product.id} initialQuestions={questions} />
           </div>
+        </div>
+
+        {similarProducts.length > 0 && (
+          <section className="mt-4 rounded-sm border border-gray-200 bg-white p-4 shadow-sm">
+            <h2 className="mb-3 text-base font-bold text-gray-900 sm:text-lg">
+              Similar Products You May Like
+            </h2>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {similarProducts.map((item) => (
+                <ProductTile key={item.variantId} product={item} />
+              ))}
+            </div>
+          </section>
+        )}
+
+        <div className="mt-4">
+          <RecentlyViewedStrip excludeVariantId={activeVariant.variantId} />
         </div>
       </main>
 

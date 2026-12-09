@@ -1,9 +1,10 @@
 "use client";
 
 import type { ProductReview } from "@kart/shared";
-import { CheckCircle2, Star } from "lucide-react";
+import { CheckCircle2, Star, ThumbsUp } from "lucide-react";
 import { useState } from "react";
 import { useSelector } from "react-redux";
+import { markReviewHelpfulApi } from "@/lib/commerceClient";
 import type { RootState } from "@/store/store";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4001";
@@ -29,6 +30,7 @@ export function ReviewsSection({
   const [comment, setComment] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [votedIds, setVotedIds] = useState<string[]>([]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -64,6 +66,7 @@ export function ReviewsSection({
           title: body.review!.title,
           comment: body.review!.comment,
           isVerifiedPurchase: false,
+          helpfulCount: 0,
           authorName: user?.name ?? user?.email ?? "Kart Customer",
           createdAt: body.review!.createdAt,
         },
@@ -76,6 +79,22 @@ export function ReviewsSection({
       setError(err instanceof Error ? err.message : "Failed to submit review");
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function handleHelpful(reviewId: string) {
+    if (!accessToken) {
+      setError("Login to vote a review as helpful");
+      return;
+    }
+    try {
+      const res = await markReviewHelpfulApi(accessToken, reviewId);
+      setReviews((prev) =>
+        prev.map((r) => (r.id === reviewId ? { ...r, helpfulCount: res.helpfulCount } : r))
+      );
+      setVotedIds((prev) => [...prev, reviewId]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not record helpful vote");
     }
   }
 
@@ -99,6 +118,12 @@ export function ReviewsSection({
           {showForm ? "Cancel" : "Rate Product"}
         </button>
       </div>
+
+      {error && !showForm && (
+        <div className="border-b border-gray-100 bg-red-50 px-5 py-2 text-xs text-red-700">
+          {error}
+        </div>
+      )}
 
       {showForm && (
         <form onSubmit={handleSubmit} className="space-y-3 border-b border-gray-100 bg-gray-50 p-5">
@@ -160,14 +185,26 @@ export function ReviewsSection({
                 <span className="text-sm font-bold text-gray-900">{rev.title}</span>
               </div>
               <p className="text-sm text-gray-700">{rev.comment}</p>
-              <div className="flex items-center gap-2 text-xs text-gray-500">
-                <span className="font-medium text-gray-600">{rev.authorName}</span>
-                {rev.isVerifiedPurchase && (
-                  <span className="inline-flex items-center gap-1 text-gray-500">
-                    <CheckCircle2 className="h-3.5 w-3.5 text-gray-400" />
-                    Certified Buyer
-                  </span>
-                )}
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-gray-500">
+                <div className="flex items-center gap-2">
+                  <span className="font-medium text-gray-600">{rev.authorName}</span>
+                  {rev.isVerifiedPurchase && (
+                    <span className="inline-flex items-center gap-1 text-gray-500">
+                      <CheckCircle2 className="h-3.5 w-3.5 text-gray-400" />
+                      Certified Buyer
+                    </span>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  disabled={votedIds.includes(rev.id)}
+                  onClick={() => void handleHelpful(rev.id)}
+                  className="inline-flex items-center gap-1.5 rounded-sm border border-gray-200 px-2.5 py-1 text-[11px] font-medium text-gray-600 hover:bg-gray-50 disabled:opacity-60"
+                >
+                  <ThumbsUp className="h-3 w-3" />
+                  Helpful ({rev.helpfulCount ?? 0})
+                </button>
               </div>
             </div>
           ))}

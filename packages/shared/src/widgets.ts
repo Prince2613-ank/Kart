@@ -46,6 +46,7 @@ export const HeroCarouselWidgetSchema = z.object({
         subtitle: z.string(),
         href: z.string(),
         bg: z.string(),
+        imageUrl: z.string().nullable().optional(),
         ctaText: z.string().optional(),
       })
     ),

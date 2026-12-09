@@ -35,6 +35,12 @@ function buildFilters(query: SearchQuery): string[] {
   if (query.assured) {
     filters.push("isAssured = true");
   }
+  if (query.inStock) {
+    filters.push("inStock = true");
+  }
+  if (typeof query.minDiscount === "number" && query.minDiscount > 0) {
+    filters.push(`discountPercent >= ${query.minDiscount}`);
+  }
 
   return filters;
 }

@@ -21,6 +21,15 @@ export async function addressesRoutes(app: FastifyInstance) {
     return reply.code(201).send({ address: created });
   });
 
+  app.patch("/api/v1/addresses/:id/default", { preHandler: verifyJwt }, async (req) => {
+    const { id } = AddressIdParamSchema.parse(req.params);
+    const updated = await addressesRepository.setDefault(id, req.authUser!.id);
+    if (!updated) {
+      throw AppError.notFound("Address not found");
+    }
+    return { address: updated };
+  });
+
   app.delete("/api/v1/addresses/:id", { preHandler: verifyJwt }, async (req) => {
     const { id } = AddressIdParamSchema.parse(req.params);
     const deleted = await addressesRepository.remove(id, req.authUser!.id);

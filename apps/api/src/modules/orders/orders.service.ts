@@ -148,6 +148,42 @@ export const ordersService = {
     return this.getOrderDetail(userId, txResult.orderId);
   },
 
+  async requestReturn(userId: string, orderId: string, reason: string) {
+    await db.transaction(async (tx) => {
+      const lockedOrders = await tx
+        .select()
+        .from(orders)
+        .where(and(eq(orders.id, orderId), eq(orders.userId, userId)))
+        .for("update");
+
+      const order = lockedOrders[0];
+      if (!order) {
+        throw AppError.notFound("Order not found");
+      }
+      if (order.status !== "DELIVERED") {
+        throw AppError.conflict(
+          `Return can only be requested for DELIVERED orders (current: '${order.status}')`
+        );
+      }
+
+      await tx
+        .update(orders)
+        .set({
+          status: "RETURN_REQUESTED",
+          returnReason: reason,
+          updatedAt: new Date(),
+        })
+        .where(eq(orders.id, order.id));
+
+      await tx
+        .update(orderItems)
+        .set({ status: "RETURN_REQUESTED" })
+        .where(eq(orderItems.orderId, order.id));
+    });
+
+    return this.getOrderDetail(userId, orderId);
+  },
+
   async getInvoiceDownloadUrl(userId: string, orderId: string) {
     const order = await db.query.orders.findFirst({
       where: and(eq(orders.id, orderId), eq(orders.userId, userId)),

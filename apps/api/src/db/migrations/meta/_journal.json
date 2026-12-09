@@ -8,6 +8,13 @@
       "when": 1796276970244,
       "tag": "0000_purple_bulldozer",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796807847454,
+      "tag": "0001_aspiring_black_knight",
+      "breakpoints": true
     }
   ]
 }

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { CompareTray } from "@/components/widgets/CompareTray";
 
 export function Footer() {
   return (
@@ -63,6 +64,16 @@ export function Footer() {
                 My Orders
               </Link>
             </li>
+            <li>
+              <Link href="/wishlist" className="hover:underline">
+                Wishlist
+              </Link>
+            </li>
+            <li>
+              <Link href="/account" className="hover:underline">
+                My Account &amp; Coupons
+              </Link>
+            </li>
           </ul>
         </div>
       </div>
@@ -73,6 +84,8 @@ export function Footer() {
           <span>© 2026 Kart (Open-Source Flipkart Architecture Clone)</span>
         </div>
       </div>
+
+      <CompareTray />
     </footer>
   );
 }

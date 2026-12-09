@@ -32,12 +32,20 @@ export function CategoryStrip({ categories }: { categories: CategoryItem[] }) {
           <Link
             key={cat.slug}
             href={`/search?category=${encodeURIComponent(cat.slug)}`}
-            className="flex min-w-[92px] flex-col items-center gap-1.5 rounded-sm px-3 py-2 text-center transition hover:bg-blue-50"
+            className="group flex min-w-[100px] flex-col items-center gap-1.5 rounded-sm px-3 py-1.5 text-center transition hover:bg-blue-50/70"
           >
-            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-blue-50">
-              <CategoryIcon slug={cat.slug} />
-            </div>
-            <span className="text-xs font-semibold text-gray-800">{cat.name}</span>
+            {cat.imageUrl ? (
+              <div className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-full bg-white p-0.5 transition-transform group-hover:scale-105">
+                <img src={cat.imageUrl} alt={cat.name} className="h-full w-full object-contain" />
+              </div>
+            ) : (
+              <div className="flex h-16 w-16 items-center justify-center rounded-full bg-blue-50">
+                <CategoryIcon slug={cat.slug} />
+              </div>
+            )}
+            <span className="text-xs font-semibold text-gray-800 group-hover:text-kart-blue">
+              {cat.name}
+            </span>
           </Link>
         ))}
       </div>

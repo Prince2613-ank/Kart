@@ -44,6 +44,23 @@ export const addressesRepository = {
     });
   },
 
+  async setDefault(id: string, userId: string) {
+    return db.transaction(async (tx) => {
+      const target = await tx.query.addresses.findFirst({
+        where: and(eq(addresses.id, id), eq(addresses.userId, userId)),
+      });
+      if (!target) return null;
+
+      await tx.update(addresses).set({ isDefault: false }).where(eq(addresses.userId, userId));
+      const [updated] = await tx
+        .update(addresses)
+        .set({ isDefault: true })
+        .where(and(eq(addresses.id, id), eq(addresses.userId, userId)))
+        .returning();
+      return updated ?? null;
+    });
+  },
+
   async remove(id: string, userId: string) {
     const [deleted] = await db
       .delete(addresses)

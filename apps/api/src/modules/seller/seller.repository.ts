@@ -5,6 +5,7 @@ import {
   inventory,
   orderItems,
   orders,
+  payments,
   products,
   productVariants,
   sellers,
@@ -333,6 +334,50 @@ export const sellerRepository = {
         orderItemId: targetItem!.id,
         itemStatus: targetItem!.status,
         orderStatus: syncedOrderStatus ?? nextStatus,
+      };
+    });
+  },
+
+  async processReturnForSeller(sellerId: string, orderItemId: string, approve: boolean) {
+    return db.transaction(async (tx) => {
+      const targetItem = await tx.query.orderItems.findFirst({
+        where: and(eq(orderItems.id, orderItemId), eq(orderItems.sellerId, sellerId)),
+      });
+      if (!targetItem) return null;
+
+      const nextStatus = approve ? ("REFUNDED" as const) : ("DELIVERED" as const);
+      await tx
+        .update(orderItems)
+        .set({ status: nextStatus })
+        .where(and(eq(orderItems.id, orderItemId), eq(orderItems.sellerId, sellerId)));
+
+      if (approve) {
+        await tx
+          .update(inventory)
+          .set({
+            availableQty: sql`${inventory.availableQty} + ${targetItem.quantity}`,
+            version: sql`${inventory.version} + 1`,
+            updatedAt: new Date(),
+          })
+          .where(eq(inventory.variantId, targetItem.variantId));
+
+        await tx
+          .update(payments)
+          .set({ status: "REFUNDED", updatedAt: new Date() })
+          .where(eq(payments.orderId, targetItem.orderId));
+      }
+
+      await tx
+        .update(orders)
+        .set({ status: nextStatus, updatedAt: new Date() })
+        .where(eq(orders.id, targetItem.orderId));
+
+      return {
+        orderId: targetItem.orderId,
+        orderItemId: targetItem.id,
+        variantId: targetItem.variantId,
+        itemStatus: nextStatus,
+        orderStatus: nextStatus,
       };
     });
   },

@@ -1,9 +1,10 @@
-import { desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { db } from "../../db/client.js";
 import {
   categories,
   inventory,
   pincodeServiceability,
+  productQuestions,
   products,
   productVariants,
   reviews,
@@ -85,28 +86,76 @@ export const catalogRepository = {
     const activeVariants = variantRows.filter((v) => v.isActive);
     if (activeVariants.length === 0) return null;
 
-    const reviewRows = await db
-      .select({
-        id: reviews.id,
-        rating: reviews.rating,
-        title: reviews.title,
-        comment: reviews.comment,
-        isVerifiedPurchase: reviews.isVerifiedPurchase,
-        createdAt: reviews.createdAt,
-        authorName: users.name,
-        authorEmail: users.email,
-      })
-      .from(reviews)
-      .innerJoin(users, eq(reviews.userId, users.id))
-      .where(eq(reviews.productId, productId))
-      .orderBy(desc(reviews.createdAt))
-      .limit(20);
+    const [reviewRows, questionRows, similarRows] = await Promise.all([
+      db
+        .select({
+          id: reviews.id,
+          rating: reviews.rating,
+          title: reviews.title,
+          comment: reviews.comment,
+          isVerifiedPurchase: reviews.isVerifiedPurchase,
+          helpfulCount: reviews.helpfulCount,
+          createdAt: reviews.createdAt,
+          authorName: users.name,
+          authorEmail: users.email,
+        })
+        .from(reviews)
+        .innerJoin(users, eq(reviews.userId, users.id))
+        .where(eq(reviews.productId, productId))
+        .orderBy(desc(reviews.createdAt))
+        .limit(20),
+      db
+        .select({
+          id: productQuestions.id,
+          question: productQuestions.question,
+          answer: productQuestions.answer,
+          answeredByName: productQuestions.answeredByName,
+          helpfulCount: productQuestions.helpfulCount,
+          createdAt: productQuestions.createdAt,
+          answeredAt: productQuestions.answeredAt,
+          authorName: users.name,
+          authorEmail: users.email,
+        })
+        .from(productQuestions)
+        .innerJoin(users, eq(productQuestions.userId, users.id))
+        .where(eq(productQuestions.productId, productId))
+        .orderBy(desc(productQuestions.helpfulCount), desc(productQuestions.createdAt))
+        .limit(15),
+      db
+        .select({
+          variantId: productVariants.id,
+          productId: products.id,
+          title: productVariants.title,
+          slug: productVariants.slug,
+          brand: products.brand,
+          categorySlug: categories.slug,
+          mrpPaise: productVariants.mrpPaise,
+          sellingPricePaise: productVariants.sellingPricePaise,
+          images: productVariants.images,
+          ratingAvg: products.ratingAvg,
+          ratingCount: products.ratingCount,
+          isAssured: products.isAssured,
+          availableQty: inventory.availableQty,
+        })
+        .from(productVariants)
+        .innerJoin(products, eq(productVariants.productId, products.id))
+        .innerJoin(categories, eq(products.categoryId, categories.id))
+        .leftJoin(inventory, eq(inventory.variantId, productVariants.id))
+        .where(and(eq(productVariants.isActive, true), ne(products.id, productId)))
+        .orderBy(
+          sql`CASE WHEN ${categories.slug} = ${product.categorySlug} THEN 0 ELSE 1 END`,
+          desc(products.ratingCount)
+        )
+        .limit(4),
+    ]);
 
     return {
       product,
       activeVariantId: activeVariantId ?? activeVariants[0]!.variantId,
       variants: activeVariants,
       reviews: reviewRows,
+      questions: questionRows,
+      similarRows,
     };
   },
 
@@ -169,5 +218,102 @@ export const catalogRepository = {
         slugsToInvalidate: [product.slug, ...variantSlugs.map((v) => v.slug)],
       };
     });
+  },
+
+  async incrementReviewHelpful(reviewId: string) {
+    const [updated] = await db
+      .update(reviews)
+      .set({ helpfulCount: sql`${reviews.helpfulCount} + 1` })
+      .where(eq(reviews.id, reviewId))
+      .returning();
+    if (!updated) return null;
+
+    const prod = await db.query.products.findFirst({ where: eq(products.id, updated.productId) });
+    const varSlugs = await db
+      .select({ slug: productVariants.slug })
+      .from(productVariants)
+      .where(eq(productVariants.productId, updated.productId));
+
+    return {
+      reviewId: updated.id,
+      helpfulCount: updated.helpfulCount,
+      slugsToInvalidate: [prod?.slug ?? "", ...varSlugs.map((v) => v.slug)].filter(Boolean),
+    };
+  },
+
+  async createQuestion(productId: string, userId: string, questionText: string) {
+    const prod = await db.query.products.findFirst({ where: eq(products.id, productId) });
+    if (!prod) return null;
+
+    const [created] = await db
+      .insert(productQuestions)
+      .values({ productId, userId, question: questionText })
+      .returning();
+
+    const varSlugs = await db
+      .select({ slug: productVariants.slug })
+      .from(productVariants)
+      .where(eq(productVariants.productId, productId));
+
+    return {
+      question: created!,
+      slugsToInvalidate: [prod.slug, ...varSlugs.map((v) => v.slug)],
+    };
+  },
+
+  async answerQuestion(questionId: string, answeredByName: string, answerText: string) {
+    const [updated] = await db
+      .update(productQuestions)
+      .set({
+        answer: answerText,
+        answeredByName,
+        answeredAt: new Date(),
+      })
+      .where(eq(productQuestions.id, questionId))
+      .returning();
+    if (!updated) return null;
+
+    const prod = await db.query.products.findFirst({ where: eq(products.id, updated.productId) });
+    const varSlugs = await db
+      .select({ slug: productVariants.slug })
+      .from(productVariants)
+      .where(eq(productVariants.productId, updated.productId));
+
+    return {
+      question: updated,
+      slugsToInvalidate: [prod?.slug ?? "", ...varSlugs.map((v) => v.slug)].filter(Boolean),
+    };
+  },
+
+  async findVariantsForCompare(variantIds: string[]) {
+    if (variantIds.length === 0) return [];
+    return db
+      .select({
+        variantId: productVariants.id,
+        productId: products.id,
+        sku: productVariants.sku,
+        title: productVariants.title,
+        slug: productVariants.slug,
+        brand: products.brand,
+        categoryName: categories.name,
+        categorySlug: categories.slug,
+        specs: products.specs,
+        highlights: products.highlights,
+        attributes: productVariants.attributes,
+        mrpPaise: productVariants.mrpPaise,
+        sellingPricePaise: productVariants.sellingPricePaise,
+        images: productVariants.images,
+        ratingAvg: products.ratingAvg,
+        ratingCount: products.ratingCount,
+        isAssured: products.isAssured,
+        availableQty: inventory.availableQty,
+        sellerStoreName: sellers.storeName,
+      })
+      .from(productVariants)
+      .innerJoin(products, eq(productVariants.productId, products.id))
+      .innerJoin(categories, eq(products.categoryId, categories.id))
+      .innerJoin(sellers, eq(productVariants.sellerId, sellers.id))
+      .leftJoin(inventory, eq(inventory.variantId, productVariants.id))
+      .where(and(inArray(productVariants.id, variantIds), eq(productVariants.isActive, true)));
   },
 };

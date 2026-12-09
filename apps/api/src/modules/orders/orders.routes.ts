@@ -1,3 +1,4 @@
+import { ReturnOrderRequestSchema } from "@kart/shared";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { verifyJwt } from "../../common/middleware/authGuard.js";
@@ -21,6 +22,12 @@ export async function ordersRoutes(app: FastifyInstance) {
   app.post("/api/v1/orders/:id/cancel", { preHandler: verifyJwt }, async (req) => {
     const { id } = OrderIdParamSchema.parse(req.params);
     return ordersService.cancelOrder(req.authUser!.id, id);
+  });
+
+  app.post("/api/v1/orders/:id/return", { preHandler: verifyJwt }, async (req) => {
+    const { id } = OrderIdParamSchema.parse(req.params);
+    const body = ReturnOrderRequestSchema.parse(req.body);
+    return ordersService.requestReturn(req.authUser!.id, id, body.reason);
   });
 
   app.get("/api/v1/orders/:id/invoice", { preHandler: verifyJwt }, async (req) => {
