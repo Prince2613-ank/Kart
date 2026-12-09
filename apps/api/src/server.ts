@@ -3,6 +3,10 @@ import cookie from "@fastify/cookie";
 import cors from "@fastify/cors";
 import Fastify from "fastify";
 import { globalErrorHandler } from "./common/middleware/errorHandler.js";
+import {
+  createApiLogStream,
+  registerObservabilityMetrics,
+} from "./common/observability/metrics.js";
 import { env } from "./config/env.js";
 import { closeAllClients } from "./lib/clients.js";
 import { closeQueue } from "./lib/queue.js";
@@ -19,10 +23,15 @@ import { searchRoutes } from "./modules/search/search.routes.js";
 import { sellerRoutes } from "./modules/seller/seller.routes.js";
 
 export async function buildServer() {
+  const logStream = createApiLogStream();
   const app = Fastify({
-    logger: {
-      level: env.NODE_ENV === "production" ? "info" : "debug",
-    },
+    logger:
+      env.NODE_ENV === "test"
+        ? false
+        : {
+            level: env.NODE_ENV === "production" ? "info" : "debug",
+            ...(logStream ? { stream: logStream } : {}),
+          },
     genReqId: (req) => {
       const incoming = req.headers["x-request-id"];
       return typeof incoming === "string" && incoming.length > 0 ? incoming : crypto.randomUUID();
@@ -39,6 +48,8 @@ export async function buildServer() {
   });
 
   app.setErrorHandler(globalErrorHandler);
+
+  await registerObservabilityMetrics(app);
 
   app.addHook("onSend", async (req, reply) => {
     reply.header("x-request-id", req.id);
