@@ -7,6 +7,8 @@ import { env } from "./config/env.js";
 import { closeAllClients } from "./lib/clients.js";
 import { closeQueue } from "./lib/queue.js";
 import { authRoutes } from "./modules/auth/auth.routes.js";
+import { cartRoutes } from "./modules/cart/cart.routes.js";
+import { catalogRoutes } from "./modules/catalog/catalog.routes.js";
 import { healthRoutes } from "./modules/health/health.routes.js";
 import { pagesRoutes } from "./modules/pages/pages.routes.js";
 import { searchRoutes } from "./modules/search/search.routes.js";
@@ -42,6 +44,8 @@ export async function buildServer() {
   await app.register(authRoutes);
   await app.register(pagesRoutes);
   await app.register(searchRoutes);
+  await app.register(catalogRoutes);
+  await app.register(cartRoutes);
 
   app.addHook("onClose", async () => {
     await Promise.allSettled([closeQueue(), closeAllClients()]);

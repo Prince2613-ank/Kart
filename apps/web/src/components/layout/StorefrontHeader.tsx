@@ -1,5 +1,6 @@
 "use client";
 
+import type { AuthSessionResponse } from "@kart/shared";
 import { LogOut, ShieldCheck, ShoppingCart } from "lucide-react";
 import Link from "next/link";
 import { Suspense, useState } from "react";
@@ -7,7 +8,9 @@ import { useDispatch, useSelector } from "react-redux";
 import { LoginModal } from "@/components/auth/LoginModal";
 import { SearchAutocomplete } from "@/components/search/SearchAutocomplete";
 import { logoutSession, testSellerRbac } from "@/lib/authClient";
+import { clearGuestCart, fetchCart, getGuestCart, mergeGuestCartApi } from "@/lib/cartClient";
 import { clearSession, setSession } from "@/store/slices/authSlice";
+import { setCartCount } from "@/store/slices/cartSlice";
 import type { RootState } from "@/store/store";
 
 export function StorefrontHeader() {
@@ -18,9 +21,26 @@ export function StorefrontHeader() {
   const [loginOpen, setLoginOpen] = useState(false);
   const [rbacFeedback, setRbacFeedback] = useState<string | null>(null);
 
+  async function handleLoginSuccess(newSession: AuthSessionResponse) {
+    dispatch(setSession(newSession));
+    try {
+      const guestItems = getGuestCart();
+      const cart =
+        guestItems.length > 0
+          ? await mergeGuestCartApi(newSession.accessToken, guestItems)
+          : await fetchCart(newSession.accessToken);
+      if (guestItems.length > 0) clearGuestCart();
+      dispatch(setCartCount(cart.summary.itemCount));
+    } catch {
+      // Keep UI responsive if cart sync fails transiently
+    }
+  }
+
   async function handleLogout() {
     await logoutSession();
     dispatch(clearSession());
+    const guestItems = getGuestCart();
+    dispatch(setCartCount(guestItems.reduce((s, i) => s + i.quantity, 0)));
     setRbacFeedback(null);
   }
 
@@ -104,7 +124,7 @@ export function StorefrontHeader() {
       <LoginModal
         open={loginOpen}
         onClose={() => setLoginOpen(false)}
-        onSuccess={(newSession) => dispatch(setSession(newSession))}
+        onSuccess={(newSession) => void handleLoginSuccess(newSession)}
       />
     </>
   );
