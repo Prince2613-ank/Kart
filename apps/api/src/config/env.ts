@@ -14,6 +14,7 @@ const EnvSchema = z.object({
   S3_SECRET_KEY: z.string().default("kart_s3_pass"),
   S3_BUCKET: z.string().default("kart-media"),
   GOTENBERG_URL: z.string().default("http://localhost:3005"),
+  IMGPROXY_URL: z.string().default("http://localhost:8080"),
   JWT_ACCESS_SECRET: z.string().min(16).default("kart_dev_access_secret_change_in_prod_32chars"),
   JWT_REFRESH_SECRET: z.string().min(16).default("kart_dev_refresh_secret_change_in_prod_32chars"),
   COOKIE_SECRET: z.string().min(16).default("kart_dev_cookie_secret_change_in_prod_32chars"),

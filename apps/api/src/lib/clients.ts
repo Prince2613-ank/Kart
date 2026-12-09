@@ -1,4 +1,10 @@
-import { S3Client, ListBucketsCommand } from "@aws-sdk/client-s3";
+import {
+  CreateBucketCommand,
+  HeadBucketCommand,
+  ListBucketsCommand,
+  PutBucketCorsCommand,
+  S3Client,
+} from "@aws-sdk/client-s3";
 import type { DependencyStatus } from "@kart/shared";
 import { Redis } from "ioredis";
 import { MeiliSearch } from "meilisearch";
@@ -26,11 +32,52 @@ export const s3Client = new S3Client({
   endpoint: env.S3_ENDPOINT,
   region: "us-east-1",
   forcePathStyle: true,
+  // Required so AWS SDK v3 doesn't attach CRC32 checksums that SeaweedFS rejects on presigned browser PUTs.
+  requestChecksumCalculation: "WHEN_REQUIRED",
+  responseChecksumValidation: "WHEN_REQUIRED",
   credentials: {
     accessKeyId: env.S3_ACCESS_KEY,
     secretAccessKey: env.S3_SECRET_KEY,
   },
 });
+
+let mediaBucketConfigured = false;
+
+/**
+ * Ensures the media bucket exists and accepts direct browser presigned PUT uploads via CORS.
+ */
+export async function ensureMediaBucketReady(): Promise<void> {
+  if (mediaBucketConfigured) return;
+
+  try {
+    await s3Client.send(new HeadBucketCommand({ Bucket: env.S3_BUCKET }));
+  } catch {
+    try {
+      await s3Client.send(new CreateBucketCommand({ Bucket: env.S3_BUCKET }));
+    } catch {
+      // Bucket may already exist from a concurrent call
+    }
+  }
+
+  await s3Client.send(
+    new PutBucketCorsCommand({
+      Bucket: env.S3_BUCKET,
+      CORSConfiguration: {
+        CORSRules: [
+          {
+            AllowedOrigins: [env.CORS_ORIGIN, "http://127.0.0.1:3000"],
+            AllowedMethods: ["GET", "PUT", "HEAD"],
+            AllowedHeaders: ["*"],
+            ExposeHeaders: ["ETag"],
+            MaxAgeSeconds: 3600,
+          },
+        ],
+      },
+    })
+  );
+
+  mediaBucketConfigured = true;
+}
 
 async function measureProbe(fn: () => Promise<void>): Promise<DependencyStatus> {
   const start = performance.now();

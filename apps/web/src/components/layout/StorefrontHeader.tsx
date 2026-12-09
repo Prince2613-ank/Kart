@@ -112,7 +112,7 @@ export function StorefrontHeader() {
           )}
 
           <Link href="/seller" className="hidden text-sm font-semibold hover:underline md:inline">
-            Become a Seller
+            {user?.role === "SELLER" || user?.role === "ADMIN" ? "Seller Hub" : "Become a Seller"}
           </Link>
           <Link href="/cart" className="flex items-center gap-1.5 text-sm font-semibold">
             <ShoppingCart className="h-4 w-4" />

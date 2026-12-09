@@ -20,7 +20,7 @@ export async function healthRoutes(app: FastifyInstance) {
 
   app.get("/api/v1/meta", async () => ({
     name: "Kart E-Commerce API",
-    phase: "Phase 6 — Async Event Worker, PDF Invoices & Order Tracking",
+    phase: "Phase 7 — Seller Portal & Media Upload Pipeline",
     architecture: "Modular Monolith (Feature-Group Modules)",
     stack: {
       api: "Fastify + TypeScript",
@@ -28,6 +28,7 @@ export async function healthRoutes(app: FastifyInstance) {
       cacheAndQueue: "Valkey (Open-Source Redis)",
       search: "Meilisearch",
       objectStorage: "SeaweedFS (S3-Compatible, Apache-2.0)",
+      imageProxy: "imgproxy (MIT WebP/AVIF Resizer)",
       emailInbox: "Mailpit",
     },
   }));

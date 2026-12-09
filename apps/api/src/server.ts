@@ -16,6 +16,7 @@ import { ordersRoutes } from "./modules/orders/orders.routes.js";
 import { pagesRoutes } from "./modules/pages/pages.routes.js";
 import { paymentsRoutes } from "./modules/payments/payments.routes.js";
 import { searchRoutes } from "./modules/search/search.routes.js";
+import { sellerRoutes } from "./modules/seller/seller.routes.js";
 
 export async function buildServer() {
   const app = Fastify({
@@ -54,6 +55,7 @@ export async function buildServer() {
   await app.register(checkoutRoutes);
   await app.register(paymentsRoutes);
   await app.register(ordersRoutes);
+  await app.register(sellerRoutes);
 
   app.addHook("onClose", async () => {
     await Promise.allSettled([closeQueue(), closeAllClients()]);
