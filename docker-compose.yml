@@ -161,6 +161,33 @@ services:
     volumes:
       - kart_neo4j_data:/data
 
+  mongo-express:
+    image: mongo-express:latest
+    container_name: kart-mongo-express
+    restart: unless-stopped
+    ports:
+      - "8081:8081"
+    environment:
+      ME_CONFIG_MONGODB_ADMINUSERNAME: ${MONGO_INITDB_ROOT_USERNAME:-kart}
+      ME_CONFIG_MONGODB_ADMINPASSWORD: ${MONGO_INITDB_ROOT_PASSWORD:-kart_mongo_pass}
+      ME_CONFIG_MONGODB_URL: mongodb://${MONGO_INITDB_ROOT_USERNAME:-kart}:${MONGO_INITDB_ROOT_PASSWORD:-kart_mongo_pass}@mongodb:27017/?authSource=admin
+      ME_CONFIG_BASICAUTH: "false"
+    depends_on:
+      mongodb:
+        condition: service_healthy
+
+  redis-commander:
+    image: rediscommander/redis-commander:latest
+    container_name: kart-redis-commander
+    restart: unless-stopped
+    ports:
+      - "8082:8081"
+    environment:
+      REDIS_HOSTS: kart-valkey:valkey:6379
+    depends_on:
+      valkey:
+        condition: service_healthy
+
 volumes:
   kart_postgres_data:
   kart_valkey_data:
